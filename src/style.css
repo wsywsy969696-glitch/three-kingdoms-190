@@ -636,6 +636,16 @@ body::after {
 .skill-btn.cooldown { border-color: rgba(200, 180, 145, 0.45); }
 .skill-btn.cooldown .skill-title { opacity: 0.4; }
 
+.skill-btn.active {
+  border-color: #ffe594;
+  animation: skillAura 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes skillAura {
+  from { box-shadow: 0 0 12px rgba(255, 214, 108, 0.55), 0 5px 14px rgba(0, 0, 0, 0.42); }
+  to { box-shadow: 0 0 22px rgba(255, 224, 130, 0.92), 0 5px 14px rgba(0, 0, 0, 0.42); }
+}
+
 /* ---------- Overlays (Start & Settlement) ---------- */
 .overlay-screen {
   position: fixed;
@@ -657,7 +667,9 @@ body::after {
   padding: 18px 22px 20px;
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(44, 34, 24, 0.92), rgba(28, 21, 15, 0.95));
-  border: 1.5px solid rgba(236, 200, 113, 0.56);
+  border: 1.5px solid rgba(236, 200, 113, 0.6);
+  outline: 1px solid rgba(236, 200, 113, 0.22);
+  outline-offset: -5px;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 242, 206, 0.16);
   text-align: center;
   display: flex;

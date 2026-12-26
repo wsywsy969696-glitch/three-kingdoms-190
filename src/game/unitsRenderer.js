@@ -4,13 +4,14 @@ import {
   createInfantryGeometry,
   createArcherGeometry,
   createCavalryGeometry,
-  createHeroGeometry,
-  createGuanYuGeometry,
-  createZhangFeiGeometry,
+  createHeroParts,
+  createGuanYuParts,
+  createZhangFeiParts,
   createArrowGeometry,
   createFlutteringFlag,
   createContactShadowTexture,
 } from './geometry.js';
+import { createArmorBumpTexture } from './textures.js';
 import { getTerrainHeight } from './terrain.js';
 
 const WHITE = new THREE.Color(0xffffff);
@@ -22,12 +23,13 @@ const MAX_ARROWS = 140;
 const MAX_PARTICLES_LIMIT = 200;
 const MAX_SHADOWS = 140;
 
-function makeUnitPool(geo, maxCount) {
+function makeUnitPool(geo, maxCount, armorBump) {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    flatShading: true,
-    roughness: 0.56,
-    metalness: 0.22,
+    bumpMap: armorBump,
+    bumpScale: 0.07,
+    roughness: 0.48,
+    metalness: 0.28,
   });
   const mesh = new THREE.InstancedMesh(geo, mat, maxCount);
   mesh.frustumCulled = false;
@@ -40,29 +42,44 @@ function makeUnitPool(geo, maxCount) {
   return mesh;
 }
 
-function makeHeroGroup(geo, char, bgHex, borderHex, flagsOut) {
+function makeDualHeroGroup(parts, char, bgHex, borderHex, flagsOut, armorBump) {
   const g = new THREE.Group();
-  const mesh = new THREE.Mesh(
-    geo,
+
+  const matteMesh = new THREE.Mesh(
+    parts.matteGeo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.44,
-      metalness: 0.34,
+      bumpMap: armorBump,
+      bumpScale: 0.05,
+      roughness: 0.72,
+      metalness: 0.06,
     }),
   );
-  mesh.castShadow = true;
-  g.add(mesh);
+  matteMesh.castShadow = true;
+  g.add(matteMesh);
+
+  const metalMesh = new THREE.Mesh(
+    parts.metalGeo,
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      bumpMap: armorBump,
+      bumpScale: 0.04,
+      roughness: 0.24,
+      metalness: 0.78,
+    }),
+  );
+  metalMesh.castShadow = true;
+  g.add(metalMesh);
 
   const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.065, 3.6, 5),
+    new THREE.CylinderGeometry(0.055, 0.065, 3.65, 6),
     new THREE.MeshStandardMaterial({ color: COLORS.wood, roughness: 0.85, metalness: 0.05 }),
   );
-  pole.position.set(0.35, 3.2, -0.58);
+  pole.position.set(0.35, 3.22, -0.58);
   g.add(pole);
 
-  const flag = createFlutteringFlag(char, bgHex, borderHex, 1.25, 1.5);
-  flag.mesh.position.set(0.35, 4.25, -0.58);
+  const flag = createFlutteringFlag(char, bgHex, borderHex, 1.28, 1.54);
+  flag.mesh.position.set(0.35, 4.28, -0.58);
   flag.mesh.rotation.y = Math.PI * 0.5;
   g.add(flag.mesh);
   flagsOut.push(flag);
@@ -73,43 +90,45 @@ export function createUnitsRenderer(scene, flagsOut) {
   const group = new THREE.Group();
   scene.add(group);
 
+  const armorBump = createArmorBumpTexture();
   let maxParticles = MAX_PARTICLES_LIMIT;
 
   const pools = {
-    allyInfantry: makeUnitPool(createInfantryGeometry(true), UNIT_STATS.allyInfantry.count),
-    allyArcher: makeUnitPool(createArcherGeometry(true), UNIT_STATS.allyArcher.count),
-    allyCavalry: makeUnitPool(createCavalryGeometry(true), UNIT_STATS.allyCavalry.count),
-    enemyInfantry: makeUnitPool(createInfantryGeometry(false), UNIT_STATS.enemyInfantry.count),
+    allyInfantry: makeUnitPool(createInfantryGeometry(true), UNIT_STATS.allyInfantry.count, armorBump),
+    allyArcher: makeUnitPool(createArcherGeometry(true), UNIT_STATS.allyArcher.count, armorBump),
+    allyCavalry: makeUnitPool(createCavalryGeometry(true), UNIT_STATS.allyCavalry.count, armorBump),
+    enemyInfantry: makeUnitPool(createInfantryGeometry(false), UNIT_STATS.enemyInfantry.count, armorBump),
     enemyArcher: makeUnitPool(
       createArcherGeometry(false),
       UNIT_STATS.enemyArcher.count + UNIT_STATS.wallArcher.count,
+      armorBump,
     ),
-    enemyCavalry: makeUnitPool(createCavalryGeometry(false), UNIT_STATS.enemyCavalry.count),
+    enemyCavalry: makeUnitPool(createCavalryGeometry(false), UNIT_STATS.enemyCavalry.count, armorBump),
   };
   Object.values(pools).forEach((m) => group.add(m));
 
-  // Hero groups with metallic PBR shading and personal fluttering banners
-  const allyHeroGroup = makeHeroGroup(createHeroGeometry(true), '刘', '#1b825c', '#e5ba5c', flagsOut);
+  // Dual-material sculpted hero groups (matte robes/horse + gleaming PBR metal armor/weapons)
+  const allyHeroGroup = makeDualHeroGroup(createHeroParts(true), '刘', '#1b825c', '#e5ba5c', flagsOut, armorBump);
   group.add(allyHeroGroup);
 
-  const guanYuGroup = makeHeroGroup(createGuanYuGeometry(), '关', '#15694b', '#ecc871', flagsOut);
+  const guanYuGroup = makeDualHeroGroup(createGuanYuParts(), '关', '#15694b', '#ecc871', flagsOut, armorBump);
   guanYuGroup.visible = false;
   group.add(guanYuGroup);
 
-  const zhangFeiGroup = makeHeroGroup(createZhangFeiGeometry(), '张', '#2f2926', '#d69d46', flagsOut);
+  const zhangFeiGroup = makeDualHeroGroup(createZhangFeiParts(), '张', '#2f2926', '#d69d46', flagsOut, armorBump);
   zhangFeiGroup.visible = false;
   group.add(zhangFeiGroup);
 
-  const enemyHeroGroup = makeHeroGroup(createHeroGeometry(false), '董', '#a32828', '#d2a04b', flagsOut);
+  const enemyHeroGroup = makeDualHeroGroup(createHeroParts(false), '董', '#a32828', '#d2a04b', flagsOut, armorBump);
   group.add(enemyHeroGroup);
 
-  // Soft ground contact blob shadows (keeps units grounded even in Low quality mode!)
+  // Soft ground contact blob shadows
   const shadowGeo = new THREE.PlaneGeometry(1.75, 1.75);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: createContactShadowTexture(),
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.42,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -123,42 +142,39 @@ export function createUnitsRenderer(scene, flagsOut) {
     createArrowGeometry(),
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.55,
-      metalness: 0.28,
+      roughness: 0.45,
+      metalness: 0.35,
     }),
     MAX_ARROWS,
   );
   arrowMesh.frustumCulled = false;
-  for (let i = 0; i < MAX_ARROWS; i++) {
-    arrowMesh.setColorAt(i, WHITE);
-  }
+  for (let i = 0; i < MAX_ARROWS; i++) arrowMesh.setColorAt(i, WHITE);
   if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
   group.add(arrowMesh);
 
-  // Low-poly particles InstancedMesh
+  // Particles InstancedMesh
   const particleMesh = new THREE.InstancedMesh(
     new THREE.TetrahedronGeometry(0.36, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
     MAX_PARTICLES_LIMIT,
   );
   particleMesh.frustumCulled = false;
-  for (let i = 0; i < MAX_PARTICLES_LIMIT; i++) {
-    particleMesh.setColorAt(i, WHITE);
-  }
+  for (let i = 0; i < MAX_PARTICLES_LIMIT; i++) particleMesh.setColorAt(i, WHITE);
   if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
   group.add(particleMesh);
 
-  // Hero weapon slash crescent arc FX
+  // HDR hero weapon slash crescent arc FX (blooms vividly!)
   const slashMat = new THREE.MeshBasicMaterial({
-    color: 0x9efce0,
+    color: new THREE.Color(0x9efce0).multiplyScalar(1.6),
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
   });
   const slashArc = new THREE.Mesh(
-    new THREE.RingGeometry(1.75, 3.55, 16, 1, -0.95, 1.9),
+    new THREE.RingGeometry(1.75, 3.6, 18, 1, -0.95, 1.9),
     slashMat,
   );
   slashArc.rotation.x = -Math.PI / 2;
@@ -172,17 +188,17 @@ export function createUnitsRenderer(scene, flagsOut) {
   const heroRingMat = new THREE.MeshBasicMaterial({
     color: COLORS.allyGold,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.82,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const heroRing = new THREE.Mesh(new THREE.RingGeometry(1.55, 1.9, 28), heroRingMat);
+  const heroRing = new THREE.Mesh(new THREE.RingGeometry(1.55, 1.92, 32), heroRingMat);
   heroRing.rotation.x = -Math.PI / 2;
   group.add(heroRing);
 
   const headingArrow = new THREE.Mesh(
     new THREE.ConeGeometry(0.45, 0.9, 3),
-    new THREE.MeshBasicMaterial({ color: COLORS.allyGold, transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ color: COLORS.allyGold, transparent: true, opacity: 0.88 }),
   );
   headingArrow.rotation.x = Math.PI / 2;
   group.add(headingArrow);
@@ -193,6 +209,7 @@ export function createUnitsRenderer(scene, flagsOut) {
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
+    toneMapped: false,
   });
   const formPulseRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.25, 36), formPulseMat);
   formPulseRing.rotation.x = -Math.PI / 2;
@@ -204,8 +221,10 @@ export function createUnitsRenderer(scene, flagsOut) {
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
   });
-  const skillRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.95, 36), skillRingMat);
+  const skillRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 3.0, 40), skillRingMat);
   skillRing.rotation.x = -Math.PI / 2;
   group.add(skillRing);
 
@@ -244,11 +263,11 @@ export function createUnitsRenderer(scene, flagsOut) {
       maxParticles = Math.max(20, Math.min(MAX_PARTICLES_LIMIT, n));
     },
     triggerSlash({ x, z, yaw, color = 0x9efce0, scale = 1.0 }) {
-      slashArc.position.set(x, getTerrainHeight(x, z) + 1.45, z);
+      slashArc.position.set(x, getTerrainHeight(x, z) + 1.48, z);
       slashArc.rotation.set(-Math.PI / 2, 0, -yaw + Math.PI * 0.5);
-      slashMat.color.setHex(color);
+      slashMat.color.setHex(color).multiplyScalar(1.55);
       slashScaleBase = scale;
-      slashDuration = 0.32;
+      slashDuration = 0.34;
       slashTimer = slashDuration;
     },
     sync(sim, time, dt = 0.016) {
@@ -267,9 +286,8 @@ export function createUnitsRenderer(scene, flagsOut) {
         const u = sim.units[i];
         if (!u.alive) continue;
 
-        // Ground contact shadow beneath every living ground unit (skip elevated wall archers)
         if (!u.elevOffset && shadowIdx < MAX_SHADOWS) {
-          const s = u.isHero ? 1.85 : u.type === 'Cavalry' ? 1.45 : 0.92;
+          const s = u.isHero ? 1.88 : u.type === 'Cavalry' ? 1.48 : 0.94;
           dummy.position.set(u.x, getTerrainHeight(u.x, u.z) + 0.06, u.z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(s, 1, s * (u.type === 'Cavalry' || u.isHero ? 1.25 : 1.0));
@@ -309,17 +327,13 @@ export function createUnitsRenderer(scene, flagsOut) {
       }
 
       shadowMesh.count = shadowIdx;
-      for (let i = shadowIdx; i < MAX_SHADOWS; i++) {
-        shadowMesh.setMatrixAt(i, zeroMat);
-      }
+      for (let i = shadowIdx; i < MAX_SHADOWS; i++) shadowMesh.setMatrixAt(i, zeroMat);
       shadowMesh.instanceMatrix.needsUpdate = true;
 
       Object.entries(pools).forEach(([key, mesh]) => {
         const used = counters[key];
         mesh.count = used;
-        for (let i = used; i < mesh.instanceMatrix.count; i++) {
-          mesh.setMatrixAt(i, zeroMat);
-        }
+        for (let i = used; i < mesh.instanceMatrix.count; i++) mesh.setMatrixAt(i, zeroMat);
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       });
@@ -329,13 +343,12 @@ export function createUnitsRenderer(scene, flagsOut) {
       syncHeroMesh(zhangFeiGroup, sim.zhangFei, time, 0.28);
       syncHeroMesh(enemyHeroGroup, sim.enemyHero, time, 0.26);
 
-      // Animate hero weapon slash crescent arc
       if (slashTimer > 0) {
         slashTimer = Math.max(0, slashTimer - dt);
         const p = 1.0 - slashTimer / slashDuration;
         const sc = slashScaleBase * (0.85 + p * 0.72);
         slashArc.scale.set(sc, sc, 1);
-        slashMat.opacity = (1.0 - p) * 0.85;
+        slashMat.opacity = (1.0 - p) * 0.9;
       } else {
         slashMat.opacity = 0;
       }
@@ -361,7 +374,7 @@ export function createUnitsRenderer(scene, flagsOut) {
           const sc = 1.0 + p * 3.8;
           formPulseRing.position.set(h.x, hy + 0.18, h.z);
           formPulseRing.scale.set(sc, sc, 1);
-          formPulseMat.color.setHex(formColor);
+          formPulseMat.color.setHex(formColor).multiplyScalar(1.35);
           formPulseMat.opacity = (1.0 - p) * 0.85;
         } else {
           formPulseMat.opacity = 0;
@@ -388,8 +401,8 @@ export function createUnitsRenderer(scene, flagsOut) {
               : sim.skillPulseType === 'zhangfei'
                 ? 0xf5b342
                 : 0xf06d38;
-        skillRingMat.color.setHex(ringColor);
-        skillRingMat.opacity = (1.0 - p) * 0.92;
+        skillRingMat.color.setHex(ringColor).multiplyScalar(1.5);
+        skillRingMat.opacity = (1.0 - p) * 0.9;
       } else {
         skillRingMat.opacity = 0;
       }
@@ -416,9 +429,7 @@ export function createUnitsRenderer(scene, flagsOut) {
         dummy.updateMatrix();
         arrowMesh.setMatrixAt(i, dummy.matrix);
       }
-      for (let i = arrowCount; i < MAX_ARROWS; i++) {
-        arrowMesh.setMatrixAt(i, zeroMat);
-      }
+      for (let i = arrowCount; i < MAX_ARROWS; i++) arrowMesh.setMatrixAt(i, zeroMat);
       arrowMesh.instanceMatrix.needsUpdate = true;
 
       const partCount = Math.min(sim.particles.length, maxParticles);
@@ -432,12 +443,14 @@ export function createUnitsRenderer(scene, flagsOut) {
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
         particleMesh.setMatrixAt(i, dummy.matrix);
+        // Slightly warm boost for sparks & fire embers so they softly bloom
         tmpColor.setHex(p.color);
+        if (p.color === 0xffae3d || p.color === 0xff7728 || p.color === 0x4ef5b5 || p.color === 0xf5b342) {
+          tmpColor.multiplyScalar(1.45);
+        }
         particleMesh.setColorAt(i, tmpColor);
       }
-      for (let i = partCount; i < MAX_PARTICLES_LIMIT; i++) {
-        particleMesh.setMatrixAt(i, zeroMat);
-      }
+      for (let i = partCount; i < MAX_PARTICLES_LIMIT; i++) particleMesh.setMatrixAt(i, zeroMat);
       particleMesh.instanceMatrix.needsUpdate = true;
       if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
     },

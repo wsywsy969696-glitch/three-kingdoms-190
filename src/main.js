@@ -9,6 +9,7 @@ import { createSimulation } from './game/simulation.js';
 import { createAudio } from './game/audio.js';
 import { createControls } from './game/controls.js';
 import { createMinimap } from './game/minimap.js';
+import { createPostPipeline } from './game/postprocessing.js';
 
 // ---------- DOM References ----------
 const canvas = document.getElementById('game-canvas');
@@ -107,6 +108,7 @@ const flutteringFlags = [];
 const env = createEnvironment(scene, flutteringFlags);
 const fortress = createFortress(scene, flutteringFlags, env.campFlamePositions);
 const unitsRenderer = createUnitsRenderer(scene, flutteringFlags);
+const postPipeline = createPostPipeline(renderer, scene, camera);
 const audio = createAudio();
 
 // ---------- Quality Tier Management ----------
@@ -129,38 +131,52 @@ function setShadowMapResolution(size) {
 
 function applyQualityTier(tier) {
   activeTier = tier;
+  let dpr = 1.0;
   if (tier === 'high') {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    dpr = Math.min(window.devicePixelRatio || 1, 1.75);
     renderer.shadowMap.enabled = true;
     env.sun.castShadow = true;
     setShadowMapResolution(2048);
     fortress.setTorchLight(true);
     env.grassMesh.visible = true;
     env.cloudMesh.visible = true;
+    env.godRays.visible = true;
+    env.dustMotes.visible = true;
     sim.maxParticles = 200;
     unitsRenderer.setMaxParticles(200);
+    postPipeline.setMode('high');
   } else if (tier === 'medium') {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     renderer.shadowMap.enabled = true;
     env.sun.castShadow = true;
     setShadowMapResolution(1024);
     fortress.setTorchLight(true);
     env.grassMesh.visible = true;
     env.cloudMesh.visible = true;
+    env.godRays.visible = true;
+    env.dustMotes.visible = true;
     sim.maxParticles = 120;
     unitsRenderer.setMaxParticles(120);
+    postPipeline.setMode('medium');
   } else {
-    renderer.setPixelRatio(1.0);
+    dpr = 1.0;
     renderer.shadowMap.enabled = false;
     env.sun.castShadow = false;
     fortress.setTorchLight(false);
     env.grassMesh.visible = false;
     env.cloudMesh.visible = true;
+    env.godRays.visible = false;
+    env.dustMotes.visible = false;
     sim.maxParticles = 60;
     unitsRenderer.setMaxParticles(60);
+    postPipeline.setMode('low');
   }
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setPixelRatio(dpr);
   renderer.shadowMap.needsUpdate = true;
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.setSize(w, h, false);
+  postPipeline.resize(w, h, dpr);
   topHud.setAttribute('data-quality', `${QUALITY_MODES[qualityModeIdx]}:${activeTier}`);
 }
 
@@ -504,6 +520,7 @@ function syncHUD(force = false) {
     btnCharge.classList.toggle('cooldown', cSec > 0);
     cdCharge.textContent = cSec > 0 ? `${cSec}` : '';
   }
+  btnCharge.classList.toggle('active', sim.chargeTimer > 0);
   maskCharge.style.height = `${Math.round((sim.chargeCooldown / SKILLS.charge.cooldown) * 100)}%`;
 
   const rSec = sim.rallyCooldown > 0 ? Math.ceil(sim.rallyCooldown) : 0;
@@ -512,6 +529,7 @@ function syncHUD(force = false) {
     btnRally.classList.toggle('cooldown', rSec > 0);
     cdRally.textContent = rSec > 0 ? `${rSec}` : '';
   }
+  btnRally.classList.toggle('active', sim.rallyTimer > 0);
   maskRally.style.height = `${Math.round((sim.rallyCooldown / SKILLS.rally.cooldown) * 100)}%`;
 
   const now = performance.now();
@@ -526,55 +544,88 @@ function syncHUD(force = false) {
 
 // ---------- Projected 3D Labels & Float Texts ----------
 const projVec = new THREE.Vector3();
-function placeTag(el, wx, wy, wz, visible) {
-  if (!visible || sim.phase === 'title') {
-    el.style.transform = 'translate(-9999px, -9999px)';
-    return;
-  }
+function projectTagPos(wx, wy, wz, visible) {
+  if (!visible || sim.phase === 'title') return null;
   projVec.set(wx, wy, wz).project(camera);
-  if (projVec.z < -1 || projVec.z > 1) {
-    el.style.transform = 'translate(-9999px, -9999px)';
-    return;
-  }
+  if (projVec.z < -1 || projVec.z > 1) return null;
   const x = (projVec.x * 0.5 + 0.5) * window.innerWidth;
   const y = (-projVec.y * 0.5 + 0.5) * window.innerHeight;
-  if (x < -40 || x > window.innerWidth + 40 || y < 38 || y > window.innerHeight - 10) {
+  if (x < -40 || x > window.innerWidth + 40 || y < 66 || y > window.innerHeight - 10) return null;
+  return { x, y };
+}
+
+function applyTagTransform(el, pt) {
+  if (!pt) {
     el.style.transform = 'translate(-9999px, -9999px)';
     return;
   }
-  el.style.transform = `translate3d(${(x - el.offsetWidth * 0.5).toFixed(1)}px, ${(y - el.offsetHeight).toFixed(1)}px, 0)`;
+  el.style.transform = `translate3d(${(pt.x - el.offsetWidth * 0.5).toFixed(1)}px, ${(pt.y - el.offsetHeight).toFixed(1)}px, 0)`;
 }
 
 function updateWorldTags(dt) {
+  // Separate visible hero nameplates cleanly so adjacent brothers never overlap
+  const heroTagList = [];
   if (sim.allyHero?.alive) {
     const h = sim.allyHero;
-    placeTag(worldTags.liu.el, h.x, getTerrainHeight(h.x, h.z) + 5.6, h.z, true);
     worldTags.liu.hp.style.width = `${Math.round((h.hp / h.maxHp) * 100)}%`;
+    const pt = projectTagPos(h.x, getTerrainHeight(h.x, h.z) + 5.7, h.z, true);
+    if (pt) heroTagList.push({ el: worldTags.liu.el, pt });
+    else applyTagTransform(worldTags.liu.el, null);
   } else {
-    placeTag(worldTags.liu.el, 0, 0, 0, false);
+    applyTagTransform(worldTags.liu.el, null);
   }
 
   if (sim.guanYu?.alive) {
     const g = sim.guanYu;
-    placeTag(worldTags.guanyu.el, g.x, getTerrainHeight(g.x, g.z) + 5.6, g.z, true);
     worldTags.guanyu.hp.style.width = `${Math.round((g.hp / g.maxHp) * 100)}%`;
+    const pt = projectTagPos(g.x, getTerrainHeight(g.x, g.z) + 5.7, g.z, true);
+    if (pt) heroTagList.push({ el: worldTags.guanyu.el, pt });
+    else applyTagTransform(worldTags.guanyu.el, null);
   } else {
-    placeTag(worldTags.guanyu.el, 0, 0, 0, false);
+    applyTagTransform(worldTags.guanyu.el, null);
   }
 
   if (sim.zhangFei?.alive) {
     const z = sim.zhangFei;
-    placeTag(worldTags.zhangfei.el, z.x, getTerrainHeight(z.x, z.z) + 5.6, z.z, true);
     worldTags.zhangfei.hp.style.width = `${Math.round((z.hp / z.maxHp) * 100)}%`;
+    const pt = projectTagPos(z.x, getTerrainHeight(z.x, z.z) + 5.7, z.z, true);
+    if (pt) heroTagList.push({ el: worldTags.zhangfei.el, pt });
+    else applyTagTransform(worldTags.zhangfei.el, null);
   } else {
-    placeTag(worldTags.zhangfei.el, 0, 0, 0, false);
+    applyTagTransform(worldTags.zhangfei.el, null);
+  }
+
+  if (sim.enemyHero?.alive) {
+    const eh = sim.enemyHero;
+    worldTags.enemyHero.hp.style.width = `${Math.round((eh.hp / eh.maxHp) * 100)}%`;
+    const pt = projectTagPos(eh.x, getTerrainHeight(eh.x, eh.z) + 5.6, eh.z, true);
+    if (pt) heroTagList.push({ el: worldTags.enemyHero.el, pt });
+    else applyTagTransform(worldTags.enemyHero.el, null);
+  } else {
+    applyTagTransform(worldTags.enemyHero.el, null);
+  }
+
+  // Pairwise screen-space vertical nudge for nearby hero tags
+  heroTagList.sort((a, b) => a.pt.y - b.pt.y);
+  for (let i = 0; i < heroTagList.length; i++) {
+    for (let j = i + 1; j < heroTagList.length; j++) {
+      const a = heroTagList[i].pt;
+      const b = heroTagList[j].pt;
+      if (Math.abs(a.x - b.x) < 58 && Math.abs(a.y - b.y) < 28) {
+        if (a.y - 26 >= 68) a.y -= 24;
+        else b.y += 24;
+      }
+    }
+    applyTagTransform(heroTagList[i].el, heroTagList[i].pt);
   }
 
   if (sim.gateHp > 0) {
-    placeTag(worldTags.gate.el, WORLD.gatePos.x, getTerrainHeight(0, WORLD.wallZ) + 12.2, WORLD.wallZ, true);
+    const gPt = projectTagPos(WORLD.gatePos.x, getTerrainHeight(0, WORLD.wallZ) + 12.6, WORLD.wallZ, true);
+    if (gPt && gPt.y < 86) gPt.y = 86;
+    applyTagTransform(worldTags.gate.el, gPt);
     worldTags.gate.hp.style.width = `${Math.round((sim.gateHp / sim.gateMaxHp) * 100)}%`;
   } else {
-    placeTag(worldTags.gate.el, 0, 0, 0, false);
+    applyTagTransform(worldTags.gate.el, null);
   }
 
   const fText = sim.flagCapture >= 1 ? '我军战旗' : sim.flagContested ? '夺旗争夺' : '敌营战旗';
@@ -582,22 +633,15 @@ function updateWorldTags(dt) {
     lastHud.flagText = fText;
     worldTags.flag.text.textContent = fText;
   }
-  placeTag(
-    worldTags.flag.el,
+  const fPt = projectTagPos(
     WORLD.flagPos.x,
     getTerrainHeight(WORLD.flagPos.x, WORLD.flagPos.z) + 11.4,
     WORLD.flagPos.z,
     true,
   );
+  if (fPt && fPt.y < 86) fPt.y = 86;
+  applyTagTransform(worldTags.flag.el, fPt);
   worldTags.flag.fill.style.width = `${Math.round(sim.flagCapture * 100)}%`;
-
-  if (sim.enemyHero?.alive) {
-    const eh = sim.enemyHero;
-    placeTag(worldTags.enemyHero.el, eh.x, getTerrainHeight(eh.x, eh.z) + 5.5, eh.z, true);
-    worldTags.enemyHero.hp.style.width = `${Math.round((eh.hp / eh.maxHp) * 100)}%`;
-  } else {
-    placeTag(worldTags.enemyHero.el, 0, 0, 0, false);
-  }
 
   // Update floating combat popups
   for (let i = activeFloats.length - 1; i >= 0; i--) {
@@ -638,7 +682,6 @@ function animate(now) {
   const dt = Math.min(0.05, Math.max(0.001, rawDt));
   smoothFps = smoothFps * 0.9 + (1 / Math.max(0.001, rawDt)) * 0.1;
 
-  // Auto quality downgrade safeguard during active gameplay
   if (QUALITY_MODES[qualityModeIdx] === 'auto' && sim.phase === 'playing') {
     autoCheckTimer += dt;
     if (autoCheckTimer > 6.0 && smoothFps < 26 && activeTier !== 'low') {
@@ -659,7 +702,7 @@ function animate(now) {
   unitsRenderer.sync(sim, time, dt);
   controls.updateCamera(dt, sim, time);
 
-  renderer.render(scene, camera);
+  postPipeline.render();
   syncHUD(false);
   updateWorldTags(dt);
   if (sim.phase === 'playing') {
