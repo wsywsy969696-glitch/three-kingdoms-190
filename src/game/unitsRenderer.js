@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS, FORMATIONS, UNIT_STATS } from './config.js';
+import { COLORS, FORMATIONS } from './config.js';
 import {
   createInfantryGeometry,
   createArcherGeometry,
@@ -7,6 +7,8 @@ import {
   createHeroParts,
   createGuanYuParts,
   createZhangFeiParts,
+  createLuBuParts,
+  createFireOrbGeometry,
   createArrowGeometry,
   createFlutteringFlag,
   createContactShadowTexture,
@@ -19,9 +21,17 @@ const FLASH_ALLY = new THREE.Color(0xffd280);
 const FLASH_ENEMY = new THREE.Color(0xff8e75);
 const HEAL_TINT = new THREE.Color(0x9dffcf);
 const STUN_TINT = new THREE.Color(0xeadb70);
-const MAX_ARROWS = 140;
+const CONFUSE_TINT = new THREE.Color(0x9a88ff);
+const BURN_TINT = new THREE.Color(0xff9955);
+const FIRE_ARROW_COLOR = new THREE.Color(2.0, 0.85, 0.25);
+
+const MAX_ARROWS = 160;
 const MAX_PARTICLES_LIMIT = 200;
-const MAX_SHADOWS = 140;
+const MAX_SHADOWS = 160;
+const MAX_FIRE_ORBS = 4;
+const MAX_FIRE_ZONES = 4;
+const FLAMES_PER_ZONE = 12;
+const MAX_FIRE_FLAMES = MAX_FIRE_ZONES * FLAMES_PER_ZONE;
 
 function makeUnitPool(geo, maxCount, armorBump) {
   const mat = new THREE.MeshStandardMaterial({
@@ -93,17 +103,14 @@ export function createUnitsRenderer(scene, flagsOut) {
   const armorBump = createArmorBumpTexture();
   let maxParticles = MAX_PARTICLES_LIMIT;
 
+  // Sized safely to hold Stage 2 (Tiger Trap Pass) + Mi Zhu infantry bonus
   const pools = {
-    allyInfantry: makeUnitPool(createInfantryGeometry(true), UNIT_STATS.allyInfantry.count, armorBump),
-    allyArcher: makeUnitPool(createArcherGeometry(true), UNIT_STATS.allyArcher.count, armorBump),
-    allyCavalry: makeUnitPool(createCavalryGeometry(true), UNIT_STATS.allyCavalry.count, armorBump),
-    enemyInfantry: makeUnitPool(createInfantryGeometry(false), UNIT_STATS.enemyInfantry.count, armorBump),
-    enemyArcher: makeUnitPool(
-      createArcherGeometry(false),
-      UNIT_STATS.enemyArcher.count + UNIT_STATS.wallArcher.count,
-      armorBump,
-    ),
-    enemyCavalry: makeUnitPool(createCavalryGeometry(false), UNIT_STATS.enemyCavalry.count, armorBump),
+    allyInfantry: makeUnitPool(createInfantryGeometry(true), 32, armorBump),
+    allyArcher: makeUnitPool(createArcherGeometry(true), 20, armorBump),
+    allyCavalry: makeUnitPool(createCavalryGeometry(true), 16, armorBump),
+    enemyInfantry: makeUnitPool(createInfantryGeometry(false), 42, armorBump),
+    enemyArcher: makeUnitPool(createArcherGeometry(false), 24, armorBump),
+    enemyCavalry: makeUnitPool(createCavalryGeometry(false), 18, armorBump),
   };
   Object.values(pools).forEach((m) => group.add(m));
 
@@ -119,8 +126,56 @@ export function createUnitsRenderer(scene, flagsOut) {
   zhangFeiGroup.visible = false;
   group.add(zhangFeiGroup);
 
-  const enemyHeroGroup = makeDualHeroGroup(createHeroParts(false), '董', '#a32828', '#d2a04b', flagsOut, armorBump);
+  const enemyHeroGroup = makeDualHeroGroup(createHeroParts(false), '华', '#a32828', '#d2a04b', flagsOut, armorBump);
   group.add(enemyHeroGroup);
+
+  const luBuGroup = makeDualHeroGroup(createLuBuParts(), '吕', '#2a1a1d', '#ecc871', flagsOut, armorBump);
+  luBuGroup.visible = false;
+  group.add(luBuGroup);
+
+  // San11 Battlefield Fire Orbs (火球陷阱, 1 InstancedMesh)
+  const fireOrbMesh = new THREE.InstancedMesh(
+    createFireOrbGeometry(),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      metalness: 0.25,
+    }),
+    MAX_FIRE_ORBS,
+  );
+  fireOrbMesh.frustumCulled = false;
+  fireOrbMesh.castShadow = true;
+  for (let i = 0; i < MAX_FIRE_ORBS; i++) fireOrbMesh.setColorAt(i, WHITE);
+  if (fireOrbMesh.instanceColor) fireOrbMesh.instanceColor.needsUpdate = true;
+  group.add(fireOrbMesh);
+
+  // 3D Burning Fire Zone HDR flames (1 InstancedMesh, triggers selective Bloom!)
+  const fireFlameMesh = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.68, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    MAX_FIRE_FLAMES,
+  );
+  fireFlameMesh.frustumCulled = false;
+  for (let i = 0; i < MAX_FIRE_FLAMES; i++) fireFlameMesh.setColorAt(i, WHITE);
+  if (fireFlameMesh.instanceColor) fireFlameMesh.instanceColor.needsUpdate = true;
+  group.add(fireFlameMesh);
+
+  // Reusable ground scorching rings for active FireZones
+  const fireZoneDiscs = [];
+  for (let i = 0; i < MAX_FIRE_ZONES; i++) {
+    const discMat = new THREE.MeshBasicMaterial({
+      color: 0xd84614,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), discMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.visible = false;
+    group.add(disc);
+    fireZoneDiscs.push({ mesh: disc, mat: discMat });
+  }
 
   // Soft ground contact blob shadows
   const shadowGeo = new THREE.PlaneGeometry(1.75, 1.75);
@@ -137,7 +192,7 @@ export function createUnitsRenderer(scene, flagsOut) {
   shadowMesh.frustumCulled = false;
   group.add(shadowMesh);
 
-  // Flying arrows InstancedMesh
+  // Flying arrows InstancedMesh (supports normal & glowing fire arrows)
   const arrowMesh = new THREE.InstancedMesh(
     createArrowGeometry(),
     new THREE.MeshStandardMaterial({
@@ -248,10 +303,11 @@ export function createUnitsRenderer(scene, flagsOut) {
     if (unit && unit.alive) {
       const hy = getTerrainHeight(unit.x, unit.z);
       const bob = unit.speedNow > 0.4 ? Math.abs(Math.sin(unit.animPhase)) * bobAmp : Math.sin(time * 2.2 + unit.id) * 0.04;
-      const shakeX = unit.stunTimer > 0 ? Math.sin(time * 36 + unit.id) * 0.14 : 0;
+      const shakeX = unit.stunTimer > 0 || unit.confuseTimer > 0 ? Math.sin(time * 36 + unit.id) * 0.14 : 0;
+      const swayYaw = unit.confuseTimer > 0 ? Math.sin(time * 6 + unit.id) * 0.45 : 0;
       heroGroup.visible = true;
       heroGroup.position.set(unit.x + shakeX, hy + bob, unit.z);
-      heroGroup.rotation.set(unit.attackLunge * 0.22, unit.yaw, 0);
+      heroGroup.rotation.set(unit.attackLunge * 0.22, unit.yaw + swayYaw, 0);
     } else {
       heroGroup.visible = false;
     }
@@ -306,19 +362,28 @@ export function createUnitsRenderer(scene, flagsOut) {
         const isMoving = u.speedNow > 0.4;
         const bob = isMoving ? Math.abs(Math.sin(u.animPhase)) * (u.type === 'Cavalry' ? 0.28 : 0.18) : Math.sin(time * 2.2 + u.id) * 0.03;
         const pitchTilt = u.attackLunge > 0 ? u.attackLunge * 0.24 : isMoving ? (u.type === 'Cavalry' ? 0.08 : 0.05) : 0;
-        const stunWobble = u.stunTimer > 0 ? Math.sin(time * 36 + u.id) * 0.14 : 0;
+        const dizzy = u.stunTimer > 0 || u.confuseTimer > 0;
+        const wobble = dizzy ? Math.sin(time * 32 + u.id) * 0.13 : 0;
         const y = getTerrainHeight(u.x, u.z) + (u.elevOffset || 0) + bob;
 
-        dummy.position.set(u.x + stunWobble, y, u.z);
-        dummy.rotation.set(pitchTilt, u.yaw, isMoving ? Math.sin(u.animPhase) * 0.05 : u.stunTimer > 0 ? Math.sin(time * 28 + u.id) * 0.12 : 0);
+        dummy.position.set(u.x + wobble, y, u.z);
+        dummy.rotation.set(
+          pitchTilt,
+          u.yaw + (u.confuseTimer > 0 ? Math.sin(time * 7 + u.id) * 0.55 : 0),
+          isMoving ? Math.sin(u.animPhase) * 0.05 : dizzy ? Math.sin(time * 24 + u.id) * 0.14 : 0,
+        );
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(idx, dummy.matrix);
 
         if (u.hitFlash > 0) {
           mesh.setColorAt(idx, u.team === 'ally' ? FLASH_ALLY : FLASH_ENEMY);
+        } else if (u.confuseTimer > 0) {
+          mesh.setColorAt(idx, CONFUSE_TINT);
         } else if (u.stunTimer > 0) {
           mesh.setColorAt(idx, STUN_TINT);
+        } else if (u.burnTimer > 0) {
+          mesh.setColorAt(idx, BURN_TINT);
         } else if (u.team === 'ally' && sim.rallyTimer > 0) {
           mesh.setColorAt(idx, HEAL_TINT);
         } else {
@@ -341,7 +406,72 @@ export function createUnitsRenderer(scene, flagsOut) {
       syncHeroMesh(allyHeroGroup, sim.allyHero, time, 0.3);
       syncHeroMesh(guanYuGroup, sim.guanYu, time, 0.3);
       syncHeroMesh(zhangFeiGroup, sim.zhangFei, time, 0.28);
-      syncHeroMesh(enemyHeroGroup, sim.enemyHero, time, 0.26);
+
+      const isLuBu = sim.stage?.bossKey === 'luBu';
+      syncHeroMesh(enemyHeroGroup, isLuBu ? null : sim.enemyHero, time, 0.26);
+      syncHeroMesh(luBuGroup, isLuBu ? sim.enemyHero : null, time, 0.3);
+
+      // Sync battlefield Fire Orbs
+      let orbIdx = 0;
+      const orbs = sim.fireOrbs || [];
+      for (let i = 0; i < orbs.length && orbIdx < MAX_FIRE_ORBS; i++) {
+        const orb = orbs[i];
+        if (!orb.alive) continue;
+        const oy = getTerrainHeight(orb.x, orb.z);
+        const pulse = 1.0 + Math.sin(time * 5.0 + i * 1.4) * 0.05;
+        dummy.position.set(orb.x, oy, orb.z);
+        dummy.rotation.set(0, time * 0.25 + i, 0);
+        dummy.scale.set(pulse, pulse, pulse);
+        dummy.updateMatrix();
+        fireOrbMesh.setMatrixAt(orbIdx, dummy.matrix);
+        tmpColor.setRGB(1.0 + Math.sin(time * 7 + i) * 0.14, 0.96, 0.92);
+        fireOrbMesh.setColorAt(orbIdx, tmpColor);
+        orbIdx++;
+      }
+      fireOrbMesh.count = orbIdx;
+      for (let i = orbIdx; i < MAX_FIRE_ORBS; i++) fireOrbMesh.setMatrixAt(i, zeroMat);
+      fireOrbMesh.instanceMatrix.needsUpdate = true;
+      if (fireOrbMesh.instanceColor) fireOrbMesh.instanceColor.needsUpdate = true;
+
+      // Sync active Fire Zones (3D HDR flames + additive ground ring)
+      let flameIdx = 0;
+      const zones = sim.fireZones || [];
+      for (let zIdx = 0; zIdx < MAX_FIRE_ZONES; zIdx++) {
+        const discObj = fireZoneDiscs[zIdx];
+        if (zIdx < zones.length) {
+          const fz = zones[zIdx];
+          const fade = Math.min(1, fz.life / 1.2);
+          const zy = getTerrainHeight(fz.x, fz.z);
+          discObj.mesh.visible = true;
+          discObj.mesh.position.set(fz.x, zy + 0.16, fz.z);
+          discObj.mesh.scale.set(fz.radius, fz.radius, 1);
+          discObj.mat.opacity = (0.24 + Math.sin(time * 8 + zIdx) * 0.06) * fade;
+
+          for (let k = 0; k < FLAMES_PER_ZONE && flameIdx < MAX_FIRE_FLAMES; k++) {
+            const ang = (k / FLAMES_PER_ZONE) * Math.PI * 2 + zIdx * 0.6;
+            const rad = (k % 3 === 0 ? 0.24 : k % 3 === 1 ? 0.56 : 0.84) * fz.radius;
+            const fx = fz.x + Math.cos(ang) * rad;
+            const fzPos = fz.z + Math.sin(ang) * rad;
+            const flick = 0.72 + Math.sin(time * 12 + flameIdx * 1.9) * 0.3;
+            dummy.position.set(fx, getTerrainHeight(fx, fzPos) + 0.55 * flick * fade, fzPos);
+            dummy.rotation.set(0, time * 2.5 + k, Math.sin(time * 10 + k) * 0.18);
+            const sz = (k % 3 === 0 ? 1.15 : 0.85) * flick * fade;
+            dummy.scale.set(sz * 0.85, sz * 1.6, sz * 0.85);
+            dummy.updateMatrix();
+            fireFlameMesh.setMatrixAt(flameIdx, dummy.matrix);
+            if (k % 2 === 0) tmpColor.setRGB(2.05, 0.52, 0.06);
+            else tmpColor.setRGB(2.3, 0.88, 0.12);
+            fireFlameMesh.setColorAt(flameIdx, tmpColor);
+            flameIdx++;
+          }
+        } else {
+          discObj.mesh.visible = false;
+        }
+      }
+      fireFlameMesh.count = flameIdx;
+      for (let i = flameIdx; i < MAX_FIRE_FLAMES; i++) fireFlameMesh.setMatrixAt(i, zeroMat);
+      fireFlameMesh.instanceMatrix.needsUpdate = true;
+      if (fireFlameMesh.instanceColor) fireFlameMesh.instanceColor.needsUpdate = true;
 
       if (slashTimer > 0) {
         slashTimer = Math.max(0, slashTimer - dt);
@@ -389,7 +519,14 @@ export function createUnitsRenderer(scene, flagsOut) {
         const px = sim.skillPulsePos?.x ?? sim.allyHero?.x ?? 0;
         const pz = sim.skillPulsePos?.z ?? sim.allyHero?.z ?? 0;
         const py = getTerrainHeight(px, pz);
-        const expand = sim.skillPulseType === 'zhangfei' ? 6.8 : sim.skillPulseType === 'guanyu' ? 5.8 : 5.2;
+        const expand =
+          sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'fire'
+            ? 6.8
+            : sim.skillPulseType === 'confuse'
+              ? 6.2
+              : sim.skillPulseType === 'guanyu'
+                ? 5.8
+                : 5.2;
         const sc = 1.0 + p * expand;
         skillRing.position.set(px, py + 0.24, pz);
         skillRing.scale.set(sc, sc, 1);
@@ -398,9 +535,13 @@ export function createUnitsRenderer(scene, flagsOut) {
             ? COLORS.allyJadeLight
             : sim.skillPulseType === 'guanyu'
               ? 0x4ef5b5
-              : sim.skillPulseType === 'zhangfei'
+              : sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'tactic'
                 ? 0xf5b342
-                : 0xf06d38;
+                : sim.skillPulseType === 'fire'
+                  ? 0xff5b24
+                  : sim.skillPulseType === 'confuse'
+                    ? 0x8b74ff
+                    : 0xf06d38;
         skillRingMat.color.setHex(ringColor).multiplyScalar(1.5);
         skillRingMat.opacity = (1.0 - p) * 0.9;
       } else {
@@ -425,12 +566,14 @@ export function createUnitsRenderer(scene, flagsOut) {
         dummy.position.set(a.x, a.y, a.z);
         arrowLook.set(a.x + a.vx, a.y + a.vy, a.z + a.vz);
         dummy.lookAt(arrowLook);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.set(a.isFire ? 1.25 : 1, a.isFire ? 1.25 : 1, a.isFire ? 1.2 : 1);
         dummy.updateMatrix();
         arrowMesh.setMatrixAt(i, dummy.matrix);
+        arrowMesh.setColorAt(i, a.isFire ? FIRE_ARROW_COLOR : WHITE);
       }
       for (let i = arrowCount; i < MAX_ARROWS; i++) arrowMesh.setMatrixAt(i, zeroMat);
       arrowMesh.instanceMatrix.needsUpdate = true;
+      if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
 
       const partCount = Math.min(sim.particles.length, maxParticles);
       particleMesh.count = partCount;
@@ -443,9 +586,15 @@ export function createUnitsRenderer(scene, flagsOut) {
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
         particleMesh.setMatrixAt(i, dummy.matrix);
-        // Slightly warm boost for sparks & fire embers so they softly bloom
         tmpColor.setHex(p.color);
-        if (p.color === 0xffae3d || p.color === 0xff7728 || p.color === 0x4ef5b5 || p.color === 0xf5b342) {
+        if (
+          p.color === 0xffae3d ||
+          p.color === 0xff7728 ||
+          p.color === 0xff4b1f ||
+          p.color === 0x4ef5b5 ||
+          p.color === 0xf5b342 ||
+          p.color === 0x9a88ff
+        ) {
           tmpColor.multiplyScalar(1.45);
         }
         particleMesh.setColorAt(i, tmpColor);

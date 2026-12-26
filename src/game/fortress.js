@@ -229,6 +229,35 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     );
   }
 
+  // Allied Drum Platform (军乐台) — merged into existing masonry & wood meshes (0 extra draw calls)
+  const dx = WORLD.drumPos.x;
+  const dz = WORLD.drumPos.z;
+  const dy = getTerrainHeight(dx, dz);
+  masonryParts.push(
+    { geo: new THREE.CylinderGeometry(3.1, 3.6, 0.72, 8), color: COLORS.stoneLight, pos: [dx, dy + 0.32, dz] },
+    { geo: new THREE.CylinderGeometry(2.5, 2.7, 0.36, 8), color: COLORS.stone, pos: [dx, dy + 0.82, dz] },
+  );
+  woodParts.push(
+    // Four lacquered jade-trimmed pillars
+    { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx - 1.85, dy + 2.6, dz - 1.85] },
+    { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx + 1.85, dy + 2.6, dz - 1.85] },
+    { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx - 1.85, dy + 2.6, dz + 1.85] },
+    { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx + 1.85, dy + 2.6, dz + 1.85] },
+    // Drum timber cradle & great crimson war drum
+    { geo: new THREE.BoxGeometry(1.7, 0.28, 0.9), color: COLORS.wood, pos: [dx, dy + 1.2, dz] },
+    { geo: new THREE.CylinderGeometry(0.92, 0.92, 1.15, 10), color: 0xa42c24, pos: [dx, dy + 2.05, dz], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.84, 0.84, 1.2, 10), color: 0xf0dfc0, pos: [dx, dy + 2.05, dz], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.98, 0.98, 0.14, 10), color: COLORS.allyGold, pos: [dx, dy + 2.05, dz + 0.45], rot: [Math.PI / 2, 0, 0] },
+    // Upturned pavilion roof
+    ...createUpturnedRoofParts(dx, dy + 4.25, dz, 5.2, 5.2, 1.85, 0x2f433c),
+    // Side banner pole
+    { geo: new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6), color: COLORS.wood, pos: [dx + 2.4, dy + 2.4, dz + 1.2] },
+  );
+  const drumFlag = createFlutteringFlag('鼓', '#1b825c', '#ecc871', 1.45, 1.8);
+  drumFlag.mesh.position.set(dx + 2.4, dy + 3.1, dz + 1.2);
+  group.add(drumFlag.mesh);
+  flagsOut.push(drumFlag);
+
   // Fortress top banner poles
   [
     { x: -19.5, y: leftTowerY + 15.2, z: wallZ + 0.5, char: '董' },
@@ -272,15 +301,30 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   woodMesh.receiveShadow = true;
   group.add(woodMesh);
 
-  // Hanging inscribed gate plaque: 虎牢前垒
-  const plaque = new THREE.Mesh(
-    new THREE.BoxGeometry(5.8, 2.15, 0.28),
-    new THREE.MeshStandardMaterial({
-      map: createPlaqueTexture('虎牢前垒', '#691b18', '#e5ba5c', '#fff2cc'),
-      roughness: 0.42,
-      metalness: 0.36,
-    }),
-  );
+  // Allied Drum Platform morale recovery aura ring
+  const drumAuraMat = new THREE.MeshBasicMaterial({
+    color: 0x62f2ba,
+    transparent: true,
+    opacity: 0.36,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const drumAuraRing = new THREE.Mesh(new THREE.RingGeometry(WORLD.drumRadius - 0.35, WORLD.drumRadius, 40), drumAuraMat);
+  drumAuraRing.rotation.x = -Math.PI / 2;
+  drumAuraRing.position.set(dx, dy + 0.15, dz);
+  group.add(drumAuraRing);
+
+  // Hanging inscribed gate plaque (supports switching between 汜水前垒 & 虎牢雄关)
+  const plaqueTextures = {
+    sishui: createPlaqueTexture('汜水前垒', '#691b18', '#e5ba5c', '#fff2cc'),
+    hulao: createPlaqueTexture('虎牢雄关', '#3c1317', '#f0c665', '#fff4d4'),
+  };
+  const plaqueMat = new THREE.MeshStandardMaterial({
+    map: plaqueTextures.sishui,
+    roughness: 0.42,
+    metalness: 0.36,
+  });
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.15, 0.28), plaqueMat);
   plaque.position.set(0, gateY + 6.75, wallZ + 2.65);
   group.add(plaque);
 
@@ -404,6 +448,20 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     setTorchLight(enabled) {
       torchEnabled = !!enabled;
       gateTorchLight.visible = torchEnabled;
+    },
+    setStagePlaque(stageId) {
+      const tex = plaqueTextures[stageId] || plaqueTextures.sishui;
+      if (plaqueMat.map !== tex) {
+        plaqueMat.map = tex;
+        plaqueMat.needsUpdate = true;
+      }
+    },
+    updateDrumAura(time, allyNearDrum) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * (allyNearDrum ? 5.2 : 2.2));
+      drumAuraMat.color.setHex(allyNearDrum ? 0xecc871 : 0x62f2ba);
+      drumAuraMat.opacity = allyNearDrum ? 0.46 + pulse * 0.24 : 0.2 + pulse * 0.12;
+      const sc = allyNearDrum ? 0.98 + pulse * 0.04 : 1.0;
+      drumAuraRing.scale.set(sc, sc, 1);
     },
     update(dt, time, gateHpRatio, flagCaptureRatio, isContested, allyDominant) {
       for (let i = 0; i < flamePositions.length; i++) {

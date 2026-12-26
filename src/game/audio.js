@@ -69,11 +69,38 @@ export function createAudio() {
     },
     playRally() {
       if (!throttled('rally', 350)) return;
-      // Chinese pentatonic chime: D - E - A - D
       playTone(293.66, 293.66, 0.48, 'triangle', 0.08, 0);
       playTone(329.63, 329.63, 0.48, 'triangle', 0.075, 0.09);
       playTone(440.0, 440.0, 0.58, 'triangle', 0.075, 0.18);
       playTone(587.33, 587.33, 0.72, 'sine', 0.07, 0.27);
+    },
+    playFire() {
+      if (!throttled('fire', 180)) return;
+      playTone(180, 48, 0.46, 'sawtooth', 0.08, 0);
+      playTone(320, 75, 0.38, 'triangle', 0.09, 0.04);
+      playTone(90, 32, 0.55, 'sine', 0.18, 0.02);
+    },
+    playConfuse() {
+      if (!throttled('confuse', 200)) return;
+      playTone(523.25, 392.0, 0.28, 'sine', 0.075, 0);
+      playTone(659.25, 466.16, 0.32, 'triangle', 0.06, 0.1);
+      playTone(783.99, 523.25, 0.42, 'sine', 0.06, 0.2);
+    },
+    playCrit() {
+      if (!throttled('crit', 220)) return;
+      playTone(980, 420, 0.14, 'sawtooth', 0.055, 0);
+      playTone(660, 880, 0.22, 'triangle', 0.065, 0.04);
+    },
+    playDuelStart() {
+      playTone(135, 58, 0.28, 'sine', 0.22, 0);
+      playTone(145, 60, 0.28, 'sine', 0.22, 0.18);
+      playTone(1120, 360, 0.26, 'sawtooth', 0.055, 0.22);
+      playTone(330, 440, 0.45, 'triangle', 0.09, 0.34);
+    },
+    playDuelHit() {
+      if (!throttled('duelHit', 80)) return;
+      playTone(920, 210, 0.14, 'square', 0.04, 0);
+      playTone(160, 56, 0.22, 'sine', 0.16, 0.02);
     },
     playClash() {
       if (!throttled('clash', 120)) return;

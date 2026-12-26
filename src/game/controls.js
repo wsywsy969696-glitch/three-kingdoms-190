@@ -198,6 +198,14 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
       onAction('guanyu');
     } else if (code === 'KeyF') {
       onAction('zhangfei');
+    } else if (code === 'KeyT') {
+      onAction('fire');
+    } else if (code === 'KeyG') {
+      onAction('confuse');
+    } else if (code === 'KeyV') {
+      onAction('duel');
+    } else if (code === 'KeyO') {
+      onAction('officers');
     } else if (code === 'KeyC' || code === 'Tab') {
       e.preventDefault();
       cycleFocus();
@@ -294,6 +302,23 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
         look.z + Math.cos(orbitYaw) * Math.cos(p) * dist,
       );
       camera.lookAt(look);
+      return;
+    }
+
+    if (sim.duelCamTarget) {
+      const dtgt = sim.duelCamTarget;
+      const orbit = time * 0.48 + 0.3;
+      const dist = 14.5;
+      const py = 0.28;
+      const gy = getTerrainHeight(dtgt.x, dtgt.z) + 2.2;
+      desiredFocus.set(dtgt.x, gy, dtgt.z);
+      focusPos.lerp(desiredFocus, Math.min(1, dt * 6.0));
+      camera.position.set(
+        focusPos.x + Math.sin(orbit) * Math.cos(py) * dist,
+        focusPos.y + Math.sin(py) * dist + 1.4,
+        focusPos.z + Math.cos(orbit) * Math.cos(py) * dist,
+      );
+      camera.lookAt(focusPos);
       return;
     }
 

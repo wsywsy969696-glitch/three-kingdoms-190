@@ -325,6 +325,68 @@ export function createZhangFeiParts() {
   return { matteGeo: mergeColoredParts(matte), metalGeo: mergeColoredParts(metal) };
 }
 
+export function createLuBuParts() {
+  const armor = 0x261c22;
+  const crimson = 0x991f24;
+  const trim = 0xe8bc5a;
+  const redHare = 0x96251c;
+  const horse = buildHorseParts(redHare, armor, trim, 1.3);
+
+  const matte = [
+    ...horse.matte,
+    // Broad heroic torso & billowing crimson mantle
+    { geo: new THREE.CylinderGeometry(0.4, 0.37, 0.88, 8), color: armor, pos: [0, 2.34, -0.04], scale: [1.1, 1, 0.76] },
+    { geo: new THREE.BoxGeometry(0.84, 1.32, 0.11), color: crimson, pos: [0, 2.1, -0.46], rot: [0.34, 0, 0] },
+    { geo: new THREE.IcosahedronGeometry(0.22, 1), color: COLORS.skin, pos: [0, 2.98, 0], keepNormals: true },
+    // Dark lacquered shaft & crimson tassel of Sky Piercer Halberd (方天画戟)
+    { geo: new THREE.CylinderGeometry(0.056, 0.068, 4.6, 6), color: 0x2a1f1b, pos: [-0.72, 2.46, 1.05], rot: [1.04, 0, -0.04] },
+    { geo: new THREE.ConeGeometry(0.11, 0.36, 5), color: crimson, pos: [-0.77, 2.94, 2.28], rot: [2.6, 0, 0] },
+  ];
+
+  const metal = [
+    ...horse.metal,
+    // Heavy gilded warhorse armor & chanfron
+    { geo: new THREE.BoxGeometry(1.1, 0.52, 0.28), color: trim, pos: [0, 1.56, 1.24] },
+    { geo: new THREE.BoxGeometry(0.28, 0.62, 0.09), color: trim, pos: [0, 2.16, 1.44], rot: [1.88, 0, 0] },
+    // Gilded waist belt & flared beast pauldrons
+    { geo: new THREE.CylinderGeometry(0.42, 0.43, 0.2, 8), color: trim, pos: [0, 1.98, -0.04], scale: [1.1, 1, 0.78] },
+    { geo: new THREE.SphereGeometry(0.28, 7, 6), color: trim, pos: [-0.52, 2.66, -0.04], keepNormals: true },
+    { geo: new THREE.SphereGeometry(0.28, 7, 6), color: trim, pos: [0.52, 2.66, -0.04], keepNormals: true },
+    { geo: new THREE.ConeGeometry(0.12, 0.34, 4), color: trim, pos: [-0.7, 2.86, -0.04], rot: [0, 0, 1.05] },
+    { geo: new THREE.ConeGeometry(0.12, 0.34, 4), color: trim, pos: [0.7, 2.86, -0.04], rot: [0, 0, -1.05] },
+    // Purple-gold crown (三叉束发紫金冠)
+    { geo: new THREE.CylinderGeometry(0.25, 0.28, 0.32, 7), color: trim, pos: [0, 3.26, 0] },
+    { geo: new THREE.ConeGeometry(0.08, 0.46, 4), color: crimson, pos: [0, 3.55, 0.02] },
+    // Iconic soaring twin golden pheasant plumes (双雉鸡翎)
+    { geo: new THREE.BoxGeometry(0.055, 1.05, 0.09), color: 0xf4cf6b, pos: [-0.2, 3.74, -0.34], rot: [-0.58, 0.14, 0.22] },
+    { geo: new THREE.BoxGeometry(0.045, 0.95, 0.075), color: 0xffe49c, pos: [-0.34, 4.18, -1.05], rot: [-1.18, 0.16, 0.28] },
+    { geo: new THREE.BoxGeometry(0.055, 1.05, 0.09), color: 0xf4cf6b, pos: [0.2, 3.74, -0.34], rot: [-0.58, -0.14, -0.22] },
+    { geo: new THREE.BoxGeometry(0.045, 0.95, 0.075), color: 0xffe49c, pos: [0.34, 4.18, -1.05], rot: [-1.18, -0.16, -0.28] },
+    // Double crescent Sky Piercer Halberd head (方天画戟双月牙刃)
+    { geo: new THREE.BoxGeometry(0.14, 0.38, 0.32), color: trim, pos: [-0.79, 3.12, 2.52], rot: [1.04, 0, -0.04] },
+    { geo: new THREE.BoxGeometry(0.08, 0.96, 0.42), color: 0xdce6ef, pos: [-0.95, 3.44, 2.86], rot: [1.04, 0, 0.28] },
+    { geo: new THREE.BoxGeometry(0.08, 0.96, 0.42), color: 0xdce6ef, pos: [-0.63, 3.44, 2.86], rot: [1.04, 0, -0.28] },
+    { geo: new THREE.ConeGeometry(0.15, 0.92, 4), color: 0xf2f8ff, pos: [-0.81, 3.78, 3.55], rot: [1.04, 0, -0.04] },
+  ];
+
+  return { matteGeo: mergeColoredParts(matte), metalGeo: mergeColoredParts(metal) };
+}
+
+export function createFireOrbGeometry() {
+  return mergeColoredParts([
+    // Stone base ring
+    { geo: new THREE.CylinderGeometry(0.95, 1.12, 0.26, 8), color: COLORS.stone, pos: [0, 0.13, 0] },
+    // Crimson lacquered oil cask / San11 fire orb barrel
+    { geo: new THREE.CylinderGeometry(0.78, 0.72, 1.24, 8), color: 0xb83024, pos: [0, 0.88, 0] },
+    { geo: new THREE.SphereGeometry(0.72, 8, 6), color: 0xc93a28, pos: [0, 1.38, 0], scale: [1, 0.72, 1], keepNormals: true },
+    // Iron hoop bands
+    { geo: new THREE.CylinderGeometry(0.81, 0.81, 0.12, 8), color: 0x262220, pos: [0, 0.56, 0] },
+    { geo: new THREE.CylinderGeometry(0.82, 0.82, 0.12, 8), color: 0x262220, pos: [0, 1.16, 0] },
+    // Stacked firewood sticks & glowing amber fuse top
+    { geo: new THREE.ConeGeometry(0.24, 0.65, 5), color: 0xffa638, pos: [0, 1.98, 0] },
+  ]);
+}
+
 export function createArrowGeometry() {
   return mergeColoredParts([
     { geo: new THREE.BoxGeometry(0.06, 0.06, 1.56), color: 0xb08048, pos: [0, 0, 0] },

@@ -116,6 +116,43 @@ export function createMinimap({ canvas, onJumpWorld }) {
       ctx.closePath();
       ctx.fill();
 
+      // Allied Drum Platform (军乐台)
+      const [dx, dy] = worldToPx(WORLD.drumPos.x, WORLD.drumPos.z, cw, ch);
+      ctx.strokeStyle = sim.allyNearDrum ? '#ecc871' : 'rgba(98, 242, 186, 0.72)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#3cb385';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Active Fire Zones (火海)
+      if (sim.fireZones && sim.fireZones.length > 0) {
+        const pulse = 0.28 + Math.sin(now * 0.012) * 0.1;
+        for (const fz of sim.fireZones) {
+          const [zx, zy] = worldToPx(fz.x, fz.z, cw, ch);
+          const zr = (fz.radius / spanX) * cw;
+          ctx.fillStyle = `rgba(255, 102, 34, ${pulse.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(zx, zy, Math.max(4, zr), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Unexploded Fire Orbs (战场火球)
+      if (sim.fireOrbs && sim.fireOrbs.length > 0) {
+        ctx.fillStyle = '#ff9236';
+        for (const orb of sim.fireOrbs) {
+          if (!orb.alive) continue;
+          const [ox, oy] = worldToPx(orb.x, orb.z, cw, ch);
+          ctx.beginPath();
+          ctx.arc(ox, oy, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // Unit blips
       for (let i = 0; i < sim.units.length; i++) {
         const u = sim.units[i];

@@ -9,6 +9,7 @@ export function createPostPipeline(renderer, scene, camera) {
   let composer = null;
   let bloomPass = null;
   let failed = false;
+  let lastSceneDrawCalls = 0;
 
   try {
     const w = Math.max(1, window.innerWidth);
@@ -27,7 +28,14 @@ export function createPostPipeline(renderer, scene, camera) {
     }
 
     composer = new EffectComposer(renderer, renderTarget);
-    composer.addPass(new RenderPass(scene, camera));
+    const renderPass = new RenderPass(scene, camera);
+    const origRender = renderPass.render.bind(renderPass);
+    renderPass.render = (r, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      origRender(r, writeBuffer, readBuffer, deltaTime, maskActive);
+      // Capture actual 3D scene draw calls before bloom/output fullscreen passes overwrite renderer.info
+      lastSceneDrawCalls = r.info.render.calls;
+    };
+    composer.addPass(renderPass);
 
     bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.88);
     composer.addPass(bloomPass);
@@ -64,9 +72,13 @@ export function createPostPipeline(renderer, scene, camera) {
       composer.setSize(w, h);
       if (bloomPass) bloomPass.resolution.set(w, h);
     },
+    getSceneDrawCalls() {
+      return lastSceneDrawCalls || renderer.info.render.calls;
+    },
     render() {
       if (!composer || failed || mode === 'low') {
         renderer.render(scene, camera);
+        lastSceneDrawCalls = renderer.info.render.calls;
         return;
       }
       composer.render();

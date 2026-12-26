@@ -1,4 +1,5 @@
-import { WORLD } from './config.js';
+import { getWillMult, OFFICERS, WORLD } from './config.js';
+import { getTerrainHeight } from './terrain.js';
 
 export function findNearestUnit(sim, x, z, targetTeam, maxDist = Infinity, preferredType = null) {
   let best = null;
@@ -28,6 +29,10 @@ export function updateEnemyAI(sim, dt) {
   const hero = sim.allyHero;
   if (!hero) return;
 
+  const willMult = getWillMult(sim.enemyWill);
+  const atkScale = willMult.atk;
+  const spdScale = willMult.spd;
+
   // Trigger eastern Xiliang cavalry ambush when Liu Bei presses north or vanguard takes damage
   if (!sim.cavalryTriggered) {
     let vanguardHit = false;
@@ -46,17 +51,18 @@ export function updateEnemyAI(sim, dt) {
   }
 
   // Trigger gate sally if gate is hit or player nears fortress
-  if (!sim.gateAlerted && (sim.gateHp < WORLD.gateMaxHp || hero.z < -22)) {
+  if (!sim.gateAlerted && (sim.gateHp < sim.gateMaxHp || hero.z < -22)) {
     sim.gateAlerted = true;
-    sim.emit('toast', { text: '城门守军迎击！', tone: 'warn' });
+    const bossName = sim.stage?.bossKey === 'luBu' ? '吕布' : '华雄';
+    sim.emit('toast', { text: `${bossName}率城门守军迎击！`, tone: 'warn' });
   }
 
   for (let i = 0; i < sim.units.length; i++) {
     const u = sim.units[i];
     if (!u.alive || u.team !== 'enemy') continue;
 
-    // Stunned enemies (Zhang Fei's roar) cannot move or attack
-    if (u.stunTimer > 0) {
+    // Stunned (Zhang Fei roar / square spiral) or Confused (扰乱 stratagem) enemies cannot act
+    if (u.stunTimer > 0 || u.confuseTimer > 0) {
       u.speedNow *= 0.5;
       continue;
     }
@@ -71,9 +77,9 @@ export function updateEnemyAI(sim, dt) {
         if (u.atkTimer <= 0) {
           if (!sim.wallArchersAlerted) {
             sim.wallArchersAlerted = true;
-            sim.emit('toast', { text: '城楼箭雨压制！可切方圆阵抵挡', tone: 'warn' });
+            sim.emit('toast', { text: '城楼箭雨压制！切方圆阵抵挡', tone: 'warn' });
           }
-          sim.fireArrow(u, target.x, target.z, u.atk);
+          sim.fireArrow(u, target.x, target.z, u.atk * atkScale, false);
           u.atkTimer = u.atkCd * (0.88 + Math.random() * 0.28);
           u.attackLunge = 0.55;
         }
@@ -95,11 +101,40 @@ export function updateEnemyAI(sim, dt) {
       engageDist = sim.cavalryTriggered ? 68 : 14;
       holdHome = !sim.cavalryTriggered;
     } else if (u.squad === 'gateGuard') {
-      engageDist = sim.gateAlerted ? 24 : 14;
+      engageDist = u.isHero && sim.stage?.bossKey === 'luBu' ? 34 : sim.gateAlerted ? 24 : 14;
       holdHome = true;
     } else if (u.squad === 'flagGuard') {
       engageDist = 19;
       holdHome = true;
+    }
+
+    // Lu Bu periodic Musou sweep when fighting closely at high morale
+    if (u.isHero && u.heroKey === 'luBu' && sim.enemyWill >= 45) {
+      u.specialCd = (u.specialCd ?? 5.5) - dt;
+      if (u.specialCd <= 0) {
+        const closeAlly = findNearestUnit(sim, u.x, u.z, 'ally', 7.5);
+        if (closeAlly) {
+          u.specialCd = 7.5;
+          for (let j = 0; j < sim.units.length; j++) {
+            const ally = sim.units[j];
+            if (!ally.alive || ally.team !== 'ally') continue;
+            if (Math.hypot(ally.x - u.x, ally.z - u.z) <= 7.8) {
+              sim.applyDamage(ally, u.atk * 1.38 * atkScale, false, 'Hero');
+            }
+          }
+          sim.changeWill('ally', -6);
+          sim.spawnBurst(u.x, getTerrainHeight(u.x, u.z) + 1.6, u.z, 18, 0xff5a3a, 6.2);
+          sim.emit('heroSlash', { x: u.x, z: u.z, yaw: u.yaw, color: 0xff5538, scale: 2.25 });
+          sim.emit('cutin', {
+            officerId: 'luBu',
+            char: '吕',
+            name: '吕布',
+            skill: '飞将无双',
+            quote: OFFICERS.luBu.critQuote,
+            tone: 'enemy',
+          });
+        }
+      }
     }
 
     // Xiliang cavalry hunts allied archers (骑克弓) when triggered
@@ -116,12 +151,12 @@ export function updateEnemyAI(sim, dt) {
       if (u.type === 'Archer') {
         u.yaw = Math.atan2(dx, dz);
         if (dist < 8.5) {
-          sim.steerUnitToward(u, u.x - (dx / dist) * 6, Math.max(WORLD.wallZ + 4, u.z - (dz / dist) * 6), dt, 0.8);
+          sim.steerUnitToward(u, u.x - (dx / dist) * 6, Math.max(WORLD.wallZ + 4, u.z - (dz / dist) * 6), dt, 0.8 * spdScale);
         } else if (dist > u.range * 0.92) {
-          sim.steerUnitToward(u, nearest.x, nearest.z, dt, 0.85);
+          sim.steerUnitToward(u, nearest.x, nearest.z, dt, 0.85 * spdScale);
         }
         if (dist <= u.range && u.atkTimer <= 0) {
-          sim.fireArrow(u, nearest.x, nearest.z, u.atk);
+          sim.fireArrow(u, nearest.x, nearest.z, u.atk * atkScale, false);
           u.atkTimer = u.atkCd * (0.9 + Math.random() * 0.25);
           u.attackLunge = 0.6;
         }
@@ -129,19 +164,19 @@ export function updateEnemyAI(sim, dt) {
         if (dist <= u.range) {
           u.yaw = Math.atan2(dx, dz);
           if (u.atkTimer <= 0) {
-            sim.performMeleeHit(u, nearest, u.atk);
+            sim.performMeleeHit(u, nearest, u.atk * atkScale);
             u.atkTimer = u.atkCd * (0.92 + Math.random() * 0.18);
             u.attackLunge = 1.0;
           }
         } else {
-          const mult = u.squad === 'cavalry' && sim.cavalryTriggered ? 1.15 : 1.0;
+          const mult = (u.squad === 'cavalry' && sim.cavalryTriggered ? 1.15 : 1.0) * spdScale;
           sim.steerUnitToward(u, nearest.x, nearest.z, dt, mult);
         }
       }
     } else if (holdHome) {
       const distHome = Math.hypot(u.homeX - u.x, u.homeZ - u.z);
       if (distHome > 1.2) {
-        sim.steerUnitToward(u, u.homeX, u.homeZ, dt, 0.78);
+        sim.steerUnitToward(u, u.homeX, u.homeZ, dt, 0.78 * spdScale);
       } else {
         u.speedNow *= 0.7;
       }
