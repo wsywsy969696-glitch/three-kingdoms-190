@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#2d261e" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>三国 · 190 — 初平元年 3D 触控战场</title>
+    <meta
+      name="description"
+      content="公元190年讨董前哨战：基于 Vite + Three.js 的手机触控 Low-Poly 3D 即时战场，扮演刘备切换长蛇、方圆、锋矢三阵，克制兵种并召唤关羽、张飞驰援破关。"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700&family=Noto+Serif+SC:wght@700;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="三国190 3D战场画布"></canvas>
+
+    <!-- 3D Projected World Labels -->
+    <div id="world-labels" aria-hidden="true">
+      <div class="world-tag tag-ally" id="tag-liu">
+        <span class="tag-name">刘备</span>
+        <div class="tag-bar"><div class="tag-bar-fill ally" id="tag-liu-hp"></div></div>
+      </div>
+      <div class="world-tag tag-guanyu" id="tag-guanyu">
+        <span class="tag-name">关羽</span>
+        <div class="tag-bar"><div class="tag-bar-fill guanyu" id="tag-guanyu-hp"></div></div>
+      </div>
+      <div class="world-tag tag-zhangfei" id="tag-zhangfei">
+        <span class="tag-name">张飞</span>
+        <div class="tag-bar"><div class="tag-bar-fill zhangfei" id="tag-zhangfei-hp"></div></div>
+      </div>
+      <div class="world-tag tag-gate" id="tag-gate">
+        <span class="tag-name">城门</span>
+        <div class="tag-bar"><div class="tag-bar-fill gate" id="tag-gate-hp"></div></div>
+      </div>
+      <div class="world-tag tag-flag" id="tag-flag">
+        <span class="tag-name" id="tag-flag-text">敌营战旗</span>
+        <div class="tag-bar"><div class="tag-bar-fill flag" id="tag-flag-fill"></div></div>
+      </div>
+      <div class="world-tag tag-enemy" id="tag-enemy-hero">
+        <span class="tag-name">西凉督尉</span>
+        <div class="tag-bar"><div class="tag-bar-fill enemy" id="tag-enemy-hp"></div></div>
+      </div>
+    </div>
+
+    <!-- Pooled Floating Combat / Counter Texts -->
+    <div id="float-texts" aria-hidden="true"></div>
+
+    <!-- Clean Top HUD (carries lightweight read-only perf telemetry attributes) -->
+    <header id="top-hud" data-drawcalls="0" data-fps="60" data-quality="high" data-phase="title">
+      <div class="force-panel force-ally">
+        <div class="crest crest-ally">刘</div>
+        <div class="force-meta">
+          <div class="force-row">
+            <span class="force-label">我军</span>
+            <span class="force-count" id="ally-count">53</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill ally" id="ally-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="center-status">
+        <div id="formation-badge" data-formation="wedge">
+          <span class="badge-dot"></span>
+          <span id="formation-badge-text">锋矢阵 · 加攻</span>
+        </div>
+        <div class="objective-pills">
+          <span class="obj-pill" id="pill-gate">城门 <strong id="gate-pct">100%</strong></span>
+          <span class="obj-pill" id="pill-flag">帅旗 <strong id="flag-pct">0%</strong></span>
+        </div>
+      </div>
+
+      <div class="force-right-wrap">
+        <div class="force-panel force-enemy">
+          <div class="force-meta">
+            <div class="force-row">
+              <span class="force-count" id="enemy-count">67</span>
+              <span class="force-label">敌军</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill enemy" id="enemy-bar-fill"></div>
+            </div>
+          </div>
+          <div class="crest crest-enemy">董</div>
+        </div>
+        <div class="hud-utils">
+          <button type="button" class="icon-btn" id="btn-quality" title="画质切换（自/高/中/低）" aria-label="画质切换">自</button>
+          <button type="button" class="icon-btn" id="btn-mute" title="开关音效" aria-label="开关音效">音</button>
+          <button type="button" class="icon-btn" id="btn-reset-quick" title="重新开局" aria-label="重新开局">重</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Interactive Tactical Minimap -->
+    <div id="minimap-wrap" class="hidden" aria-label="战术小地图（点击快跳视角）">
+      <canvas id="tactical-minimap" width="172" height="172"></canvas>
+    </div>
+
+    <!-- Portrait Orientation Soft Hint (non-blocking) -->
+    <div id="rotate-hint" role="status">
+      <span>建议横屏体验更佳视野 ↻</span>
+      <button type="button" id="btn-dismiss-rotate" aria-label="关闭提示">×</button>
+    </div>
+
+    <!-- Transient Battle Toast -->
+    <div id="battle-toast" aria-live="polite"></div>
+
+    <!-- Mobile Touch Controls -->
+    <section id="touch-controls" aria-label="触控操作区">
+      <div class="left-pad">
+        <button type="button" id="btn-camera-focus" class="focus-chip">
+          <span id="focus-label">焦点：刘备</span>
+        </button>
+        <div id="joystick-zone" role="application" aria-label="动态虚拟摇杆">
+          <div class="joy-ring" id="joystick-ring">
+            <span class="joy-tick n"></span>
+            <span class="joy-tick s"></span>
+            <span class="joy-tick w"></span>
+            <span class="joy-tick e"></span>
+            <div id="joystick-knob"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="right-pad">
+        <div class="brother-row" role="group" aria-label="援军武将技">
+          <button type="button" class="brother-btn guanyu" id="btn-summon-guanyu">
+            <span class="brother-name">关羽</span>
+            <span class="brother-tag" id="tag-btn-guanyu">斩将</span>
+          </button>
+          <button type="button" class="brother-btn zhangfei" id="btn-summon-zhangfei">
+            <span class="brother-name">张飞</span>
+            <span class="brother-tag" id="tag-btn-zhangfei">咆哮</span>
+          </button>
+        </div>
+
+        <div class="formation-row" role="group" aria-label="阵型切换">
+          <button type="button" class="form-btn" id="btn-form-snake" data-form="snake">
+            <span class="form-name">长蛇</span>
+            <span class="form-tag">加速</span>
+          </button>
+          <button type="button" class="form-btn" id="btn-form-square" data-form="square">
+            <span class="form-name">方圆</span>
+            <span class="form-tag">加防</span>
+          </button>
+          <button type="button" class="form-btn active" id="btn-form-wedge" data-form="wedge">
+            <span class="form-name">锋矢</span>
+            <span class="form-tag">加攻</span>
+          </button>
+        </div>
+
+        <div class="skill-row">
+          <button type="button" class="skill-btn skill-charge" id="btn-skill-charge">
+            <span class="skill-title">集火<br />冲锋</span>
+            <span class="skill-cd" id="cd-charge"></span>
+            <span class="skill-mask" id="mask-charge"></span>
+          </button>
+          <button type="button" class="skill-btn skill-rally" id="btn-skill-rally">
+            <span class="skill-title">仁德<br />号令</span>
+            <span class="skill-cd" id="cd-rally"></span>
+            <span class="skill-mask" id="mask-rally"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Start Overlay -->
+    <div id="overlay-start" class="overlay-screen">
+      <div class="lacquer-card">
+        <div class="card-era">初平元年 · 公元一九〇年</div>
+        <h1 class="game-title">三国 · 190</h1>
+        <p class="game-subtitle">率领步弓骑三军，击破城门或夺取敌营帅旗</p>
+        <div class="mini-guide">
+          <span>骑克弓 · 弓克步 · 步克骑 ｜ 城楼箭雨可切方圆阵抵御</span>
+          <span>点击左上小地图快跳视野 ｜ 召唤关羽(R)·张飞(F)驰援</span>
+          <span>动态摇杆行军 · 单指拖转 · 双指缩放 ｜ WASD/1-3/空格/E</span>
+        </div>
+        <button type="button" id="btn-start" class="primary-cta">擂鼓出战</button>
+      </div>
+    </div>
+
+    <!-- Settlement Overlay -->
+    <div id="overlay-result" class="overlay-screen hidden">
+      <div class="lacquer-card result-card">
+        <div class="card-era" id="result-era">战局已定</div>
+        <h2 class="result-title" id="result-title">大胜 · 攻破城门</h2>
+        <div class="stat-grid">
+          <div class="stat-cell">
+            <span class="stat-label">耗时</span>
+            <strong class="stat-value" id="stat-time">00:00</strong>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">存余兵力</span>
+            <strong class="stat-value" id="stat-ally">0 / 0</strong>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">歼敌 / 克制</span>
+            <strong class="stat-value" id="stat-kills">0 / 0</strong>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">主用阵型</span>
+            <strong class="stat-value" id="stat-form">锋矢阵</strong>
+          </div>
+        </div>
+        <button type="button" id="btn-replay" class="primary-cta">再来一局</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
