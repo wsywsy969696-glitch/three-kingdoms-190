@@ -1,4 +1,5 @@
 import {
+  BATTLE_TERRAINS,
   BROTHER_SKILLS,
   FORMATIONS,
   getCounterInfo,
@@ -84,6 +85,11 @@ export function createSimulation(onEvent = () => {}) {
     stage: STAGES[0],
     strategistId: 'jianYong',
     strategist: STRATEGISTS.jianYong,
+    battleTerrain: 'siege',
+    terrainRule: BATTLE_TERRAINS.siege,
+    getActiveFlagPos() {
+      return this.terrainRule?.flagPos || WORLD.flagPos;
+    },
 
     units: [],
     allyHero: null,
@@ -194,7 +200,9 @@ export function createSimulation(onEvent = () => {}) {
         atk: stats.atk * atkMult,
         def: stats.def,
         speed: stats.speed,
-        range: stats.range,
+        range: opts.type === 'Archer' && !opts.immobile
+          ? stats.range * (this.terrainRule?.archRangeMult ?? 1.0)
+          : stats.range,
         atkCd: stats.atkCd,
         radius: stats.radius,
         atkTimer: Math.random() * 0.4,
@@ -222,13 +230,20 @@ export function createSimulation(onEvent = () => {}) {
       this.stage = STAGES[this.stageIndex];
       this.strategist = STRATEGISTS[this.strategistId];
       this.mapBattle = opts.mapBattle || null;
+      const tId = opts.mapBattle?.battleTerrain || opts.battleTerrain || 'siege';
+      this.battleTerrain = BATTLE_TERRAINS[tId] ? tId : 'siege';
+      this.terrainRule = BATTLE_TERRAINS[this.battleTerrain];
 
       this.paused = false;
       this.units = [];
       this.arrows = [];
       this.particles = [];
       this.fireZones = [];
-      this.fireOrbs = WORLD.fireOrbs.map((o, idx) => ({ id: idx, x: o.x, z: o.z, alive: true }));
+      this.fireOrbs = (
+        this.battleTerrain === 'forest'
+          ? [...WORLD.fireOrbs, { x: -11.5, z: -2.5 }]
+          : WORLD.fireOrbs
+      ).map((o, idx) => ({ id: idx, x: o.x, z: o.z, alive: true }));
 
       this.elapsed = 0;
       this.formation = 'wedge';
@@ -249,7 +264,12 @@ export function createSimulation(onEvent = () => {}) {
       this.duelWon = false;
       this.duelCamTarget = null;
 
-      const customGate = this.mapBattle ? Math.max(1250, Math.min(2800, Math.round(this.mapBattle.enemyTroops * 0.28))) : this.stage.gateMaxHp;
+      const isSiege = this.battleTerrain === 'siege';
+      const customGate = !isSiege
+        ? 0
+        : this.mapBattle
+          ? Math.max(1250, Math.min(2800, Math.round(this.mapBattle.enemyTroops * 0.28)))
+          : this.stage.gateMaxHp;
       this.gateHp = customGate;
       this.gateMaxHp = customGate;
       this.gateStageWarned = 0;
@@ -399,7 +419,8 @@ export function createSimulation(onEvent = () => {}) {
         });
       }
 
-      // Enemy 5: Western Outpost Supply Flag Guard Infantry (8)
+      // Flag Guard Infantry (western outpost in siege, northern camp banner in field battles)
+      const activeFlag = this.getActiveFlagPos();
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         this.spawnUnit({
@@ -409,34 +430,36 @@ export function createSimulation(onEvent = () => {}) {
           squad: 'flagGuard',
           hpMult: eHp,
           atkMult: eAtk,
-          x: WORLD.flagPos.x + Math.sin(a) * 4.0,
-          z: WORLD.flagPos.z + Math.cos(a) * 4.0,
+          x: activeFlag.x + Math.sin(a) * 4.0,
+          z: activeFlag.z + Math.cos(a) * 4.0,
         });
       }
 
-      // Enemy 6: Elevated Rampart & Watchtower Wall Archers (6)
-      const wallSpots = [
-        { x: -14, z: -40.8, elev: 7.4 },
-        { x: -9, z: -40.8, elev: 7.4 },
-        { x: 9, z: -40.8, elev: 7.4 },
-        { x: 14, z: -40.8, elev: 7.4 },
-        { x: -19.5, z: -39.6, elev: 9.4 },
-        { x: 21.5, z: -39.6, elev: 9.4 },
-      ];
-      wallSpots.forEach((p) => {
-        this.spawnUnit({
-          team: 'enemy',
-          type: 'Archer',
-          statKey: 'wallArcher',
-          squad: 'wallArchers',
-          immobile: true,
-          elevOffset: p.elev,
-          hpMult: eHp,
-          atkMult: eAtk,
-          x: p.x,
-          z: p.z,
+      // Elevated Rampart & Watchtower Wall Archers (siege only!)
+      if (this.battleTerrain === 'siege') {
+        const wallSpots = [
+          { x: -14, z: -40.8, elev: 7.4 },
+          { x: -9, z: -40.8, elev: 7.4 },
+          { x: 9, z: -40.8, elev: 7.4 },
+          { x: 14, z: -40.8, elev: 7.4 },
+          { x: -19.5, z: -39.6, elev: 9.4 },
+          { x: 21.5, z: -39.6, elev: 9.4 },
+        ];
+        wallSpots.forEach((p) => {
+          this.spawnUnit({
+            team: 'enemy',
+            type: 'Archer',
+            statKey: 'wallArcher',
+            squad: 'wallArchers',
+            immobile: true,
+            elevOffset: p.elev,
+            hpMult: eHp,
+            atkMult: eAtk,
+            x: p.x,
+            z: p.z,
+          });
         });
-      });
+      }
 
       this.recountUnits();
       this.allyStartCount = this.allyAliveCount;
@@ -1036,11 +1059,15 @@ export function createSimulation(onEvent = () => {}) {
         u.speedNow *= 0.6;
         return;
       }
-      // Shallow creek slows non-LiuBei units when crossing off the wooden bridge (San11 terrain!)
+      // Terrain speed rules (creek/river wading in ford slows non-LiuBei units; forest slows cavalry!)
       let terrainMult = 1.0;
-      if (u.heroKey !== 'liuBei' && Math.abs(u.z - creekCenterZ(u.x)) < 2.8 && getRoadDistance(u.x, u.z) > 3.6) {
-        terrainMult = 0.76;
+      const riverBand = this.battleTerrain === 'ford' ? 6.8 : 2.8;
+      if (u.heroKey !== 'liuBei' && this.battleTerrain !== 'desert' && this.battleTerrain !== 'plain') {
+        if (Math.abs(u.z - creekCenterZ(u.x)) < riverBand && getRoadDistance(u.x, u.z) > 3.6) {
+          terrainMult *= 0.76;
+        }
       }
+      if (u.type === 'Cavalry') terrainMult *= this.terrainRule?.cavSpeedMult ?? 1.0;
       const move = Math.min(dist, u.speed * speedMult * terrainMult * dt);
       u.x += (dx / dist) * move;
       u.z += (dz / dist) * move;
@@ -1053,15 +1080,21 @@ export function createSimulation(onEvent = () => {}) {
       if (!target.alive) return;
       const counter = attackerType ? getCounterInfo(attackerType, target.type) : { mult: 1.0, label: null };
       let def = target.def;
+      if (target.type === 'Infantry' || target.type === 'Archer') {
+        def *= this.terrainRule?.infDefMult ?? 1.0;
+      }
       const willDef = getWillMult(target.team === 'ally' ? this.allyWill : this.enemyWill).def;
       def *= willDef;
-      if (target.confuseTimer > 0) def *= 0.8; // Confused units take 25% more damage
+      if (target.confuseTimer > 0) def *= 0.8;
       if (target.team === 'ally') {
         const f = FORMATIONS[this.formation];
         def *= f.defMult * (isArrow ? f.arrowDefMult : 1.0);
         if (this.rallyTimer > 0) def *= SKILLS.rally.defMult;
       }
-      const finalDmg = Math.max(2, (rawDmg * counter.mult) / def);
+      let atkTerrainMult = 1.0;
+      if (attackerType === 'Cavalry') atkTerrainMult = this.terrainRule?.cavAtkMult ?? 1.0;
+      else if (attackerType === 'Archer') atkTerrainMult = this.terrainRule?.archAtkMult ?? 1.0;
+      const finalDmg = Math.max(2, (rawDmg * counter.mult * atkTerrainMult) / def);
       target.hp -= finalDmg;
       target.hitFlash = 0.14;
 
@@ -1249,12 +1282,14 @@ export function createSimulation(onEvent = () => {}) {
       u.x = clamp(u.x, -WORLD.playHalfX, WORLD.playHalfX);
       u.z = clamp(u.z, -WORLD.playHalfZ + 4, WORLD.playHalfZ - 4);
 
-      const inWallSpan = u.x > WORLD.wallLeftX - 3.6 && u.x < WORLD.wallRightX + 3.6;
-      const inGateGap = Math.abs(u.x) < WORLD.gateHalfWidth - 0.5;
-      if (inWallSpan && !(inGateGap && this.gateHp <= 0)) {
-        const minZ = WORLD.wallZ + 3.2;
-        if (u.z < minZ && u.z > WORLD.wallZ - 3.0) {
-          u.z = u.z >= WORLD.wallZ ? minZ : WORLD.wallZ - 3.0;
+      if (this.battleTerrain === 'siege') {
+        const inWallSpan = u.x > WORLD.wallLeftX - 3.6 && u.x < WORLD.wallRightX + 3.6;
+        const inGateGap = Math.abs(u.x) < WORLD.gateHalfWidth - 0.5;
+        if (inWallSpan && !(inGateGap && this.gateHp <= 0)) {
+          const minZ = WORLD.wallZ + 3.2;
+          if (u.z < minZ && u.z > WORLD.wallZ - 3.0) {
+            u.z = u.z >= WORLD.wallZ ? minZ : WORLD.wallZ - 3.0;
+          }
         }
       }
     },
@@ -1381,7 +1416,7 @@ export function createSimulation(onEvent = () => {}) {
             const u = this.units[j];
             if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
             if (Math.hypot(u.x - fz.x, u.z - fz.z) <= fz.radius) {
-              this.applyDamage(u, STRATAGEMS.fire.dps * 0.55, false, null);
+              this.applyDamage(u, STRATAGEMS.fire.dps * 0.55 * (this.terrainRule?.fireMult ?? 1.0), false, null);
               if (u.alive) u.burnTimer = 1.6;
             }
           }
@@ -1724,13 +1759,14 @@ export function createSimulation(onEvent = () => {}) {
         }
       }
 
-      // 7) Outpost granary flag capture logic (50% triggers supply cut!)
+      // 7) Outpost flag capture logic (western outpost in siege, northern camp in field battles)
+      const activeFlag = this.getActiveFlagPos();
       let allyPower = 0;
       let enemyPower = 0;
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
         if (!u.alive || u.immobile) continue;
-        if (Math.hypot(u.x - WORLD.flagPos.x, u.z - WORLD.flagPos.z) <= WORLD.flagRadius) {
+        if (Math.hypot(u.x - activeFlag.x, u.z - activeFlag.z) <= WORLD.flagRadius) {
           const w = u.isHero ? 3 : 1;
           if (u.team === 'ally') allyPower += w;
           else enemyPower += w;
@@ -1750,7 +1786,7 @@ export function createSimulation(onEvent = () => {}) {
             char: '刘',
             name: '刘备',
             skill: '断粮袭营',
-            quote: '已袭夺敌军粮仓半数，敌军气力大减 -25！',
+            quote: '已袭夺敌军大旗半数，敌军气力大减 -25！',
             tone: 'ally',
             force: true,
           });
@@ -1759,15 +1795,30 @@ export function createSimulation(onEvent = () => {}) {
         if (this.flagCapture >= 1.0 && this.phase === 'playing') {
           this.victoryType = 'flag';
           this.phase = 'victory';
-          this.spawnBurst(WORLD.flagPos.x, getTerrainHeight(WORLD.flagPos.x, WORLD.flagPos.z) + 4, WORLD.flagPos.z, 26, 0x35ab7f, 6.8);
+          this.spawnBurst(activeFlag.x, getTerrainHeight(activeFlag.x, activeFlag.z) + 4, activeFlag.z, 26, 0x35ab7f, 6.8);
           this.emit('victory', { type: 'flag' });
         }
       } else if (enemyPower > allyPower && this.flagCapture > 0) {
         this.flagCapture = Math.max(0, this.flagCapture - dt * 0.08);
       }
 
-      // 8) Recount armies & check defeat
+      // Desert sandstorm drains morale gradually on both sides
+      if (this.terrainRule?.willDrainPerSec > 0) {
+        this.changeWill('ally', -this.terrainRule.willDrainPerSec * dt);
+        this.changeWill('enemy', -this.terrainRule.willDrainPerSec * 0.8 * dt);
+      }
+
+      // 8) Recount armies & check victory (field battle annihilation) / defeat
       this.recountUnits();
+      if (
+        this.phase === 'playing' &&
+        this.battleTerrain !== 'siege' &&
+        (this.enemyAliveCount === 0 || (!this.enemyHero?.alive && this.enemyAliveCount <= 3))
+      ) {
+        this.victoryType = 'flag';
+        this.phase = 'victory';
+        this.emit('victory', { type: 'field' });
+      }
       if (this.phase === 'playing' && (!hero.alive || this.allyAliveCount === 0)) {
         this.victoryType = 'defeat';
         this.phase = 'defeat';

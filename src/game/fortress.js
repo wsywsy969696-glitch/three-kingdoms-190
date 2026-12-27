@@ -209,54 +209,71 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     );
   });
 
-  // Western Outpost Flag Dais & Palisade
+  // Outpost Flag Dais & Palisade (relocated between (-30,-34) in siege and (0,-30) in field battles)
   const fx = WORLD.flagPos.x;
   const fz = WORLD.flagPos.z;
   const fy = getTerrainHeight(fx, fz);
-  masonryParts.push({ geo: new THREE.CylinderGeometry(2.8, 3.4, 0.6, 8), color: COLORS.stone, pos: [fx, fy + 0.15, fz] });
-  woodParts.push(
+  const outpostGroup = new THREE.Group();
+  group.add(outpostGroup);
+  const outpostMasonry = [{ geo: new THREE.CylinderGeometry(2.8, 3.4, 0.6, 8), color: COLORS.stone, pos: [fx, fy + 0.15, fz] }];
+  const outpostWood = [
     { geo: new THREE.CylinderGeometry(0.16, 0.22, 10.6, 6), color: COLORS.wood, pos: [fx, fy + 5.2, fz] },
     { geo: new THREE.SphereGeometry(0.32, 7, 5), color: COLORS.enemyBrass, pos: [fx, fy + 10.6, fz] },
-  );
+  ];
   for (let i = 0; i < 9; i++) {
     const angle = -Math.PI * 0.1 + (i / 8) * Math.PI * 0.9;
     const px = fx + Math.cos(angle) * 6.4;
     const pz = fz - Math.sin(angle) * 6.4;
     const py = getTerrainHeight(px, pz);
-    woodParts.push(
+    outpostWood.push(
       { geo: new THREE.CylinderGeometry(0.24, 0.3, 3.2, 6), color: COLORS.wood, pos: [px, py + 1.4, pz] },
       { geo: new THREE.ConeGeometry(0.26, 0.65, 6), color: COLORS.woodLight, pos: [px, py + 3.3, pz] },
     );
   }
+  const outpostMesh = new THREE.Mesh(
+    mergeColoredParts([...outpostMasonry, ...outpostWood]),
+    new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: woodTex.bumpMap, bumpScale: 0.14, roughness: 0.72, metalness: 0.12 }),
+  );
+  outpostMesh.castShadow = true;
+  outpostMesh.receiveShadow = true;
+  outpostGroup.add(outpostMesh);
 
-  // Allied Drum Platform (军乐台) — merged into existing masonry & wood meshes (0 extra draw calls)
+  // Allied Drum Platform (军乐台) — visible in ALL 5 battle terrains!
   const dx = WORLD.drumPos.x;
   const dz = WORLD.drumPos.z;
   const dy = getTerrainHeight(dx, dz);
-  masonryParts.push(
+  const drumGroup = new THREE.Group();
+  group.add(drumGroup);
+  const drumParts = [
     { geo: new THREE.CylinderGeometry(3.1, 3.6, 0.72, 8), color: COLORS.stoneLight, pos: [dx, dy + 0.32, dz] },
     { geo: new THREE.CylinderGeometry(2.5, 2.7, 0.36, 8), color: COLORS.stone, pos: [dx, dy + 0.82, dz] },
-  );
-  woodParts.push(
-    // Four lacquered jade-trimmed pillars
     { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx - 1.85, dy + 2.6, dz - 1.85] },
     { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx + 1.85, dy + 2.6, dz - 1.85] },
     { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx - 1.85, dy + 2.6, dz + 1.85] },
     { geo: new THREE.BoxGeometry(0.28, 3.4, 0.28), color: COLORS.allyJade, pos: [dx + 1.85, dy + 2.6, dz + 1.85] },
-    // Drum timber cradle & great crimson war drum
     { geo: new THREE.BoxGeometry(1.7, 0.28, 0.9), color: COLORS.wood, pos: [dx, dy + 1.2, dz] },
     { geo: new THREE.CylinderGeometry(0.92, 0.92, 1.15, 10), color: 0xa42c24, pos: [dx, dy + 2.05, dz], rot: [Math.PI / 2, 0, 0] },
     { geo: new THREE.CylinderGeometry(0.84, 0.84, 1.2, 10), color: 0xf0dfc0, pos: [dx, dy + 2.05, dz], rot: [Math.PI / 2, 0, 0] },
     { geo: new THREE.CylinderGeometry(0.98, 0.98, 0.14, 10), color: COLORS.allyGold, pos: [dx, dy + 2.05, dz + 0.45], rot: [Math.PI / 2, 0, 0] },
-    // Upturned pavilion roof
     ...createUpturnedRoofParts(dx, dy + 4.25, dz, 5.2, 5.2, 1.85, 0x2f433c),
-    // Side banner pole
     { geo: new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6), color: COLORS.wood, pos: [dx + 2.4, dy + 2.4, dz + 1.2] },
+  ];
+  const drumMesh = new THREE.Mesh(
+    mergeColoredParts(drumParts),
+    new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: woodTex.bumpMap, bumpScale: 0.14, roughness: 0.65, metalness: 0.16 }),
   );
+  drumMesh.castShadow = true;
+  drumMesh.receiveShadow = true;
+  drumGroup.add(drumMesh);
+
   const drumFlag = createFlutteringFlag('鼓', '#1b825c', '#ecc871', 1.45, 1.8);
   drumFlag.mesh.position.set(dx + 2.4, dy + 3.1, dz + 1.2);
-  group.add(drumFlag.mesh);
+  drumGroup.add(drumFlag.mesh);
   flagsOut.push(drumFlag);
+
+  // Siege-only subgroup (wall, watchtowers, gate doors, plaque, lanterns, torches)
+  const siegeGroup = new THREE.Group();
+  group.add(siegeGroup);
 
   // Fortress top banner poles
   [
@@ -266,11 +283,11 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     woodParts.push({ geo: new THREE.CylinderGeometry(0.1, 0.12, 3.6, 6), color: COLORS.wood, pos: [b.x, b.y + 1.6, b.z] });
     const flag = createFlutteringFlag(b.char, '#9d2827', '#c98e42', 2.6, 3.2);
     flag.mesh.position.set(b.x, b.y + 2.0, b.z);
-    group.add(flag.mesh);
+    siegeGroup.add(flag.mesh);
     flagsOut.push(flag);
   });
 
-  // 1) Textured Han Masonry Mesh
+  // 1) Textured Han Masonry Mesh (siege wall)
   const masonryMesh = new THREE.Mesh(
     mergeColoredParts(masonryParts),
     new THREE.MeshStandardMaterial({
@@ -284,9 +301,9 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   );
   masonryMesh.castShadow = true;
   masonryMesh.receiveShadow = true;
-  group.add(masonryMesh);
+  siegeGroup.add(masonryMesh);
 
-  // 2) Textured Timber & Slate Roof Mesh
+  // 2) Textured Timber & Slate Roof Mesh (siege wall)
   const woodMesh = new THREE.Mesh(
     mergeColoredParts(woodParts),
     new THREE.MeshStandardMaterial({
@@ -299,7 +316,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   );
   woodMesh.castShadow = true;
   woodMesh.receiveShadow = true;
-  group.add(woodMesh);
+  siegeGroup.add(woodMesh);
 
   // Allied Drum Platform morale recovery aura ring
   const drumAuraMat = new THREE.MeshBasicMaterial({
@@ -312,9 +329,9 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   const drumAuraRing = new THREE.Mesh(new THREE.RingGeometry(WORLD.drumRadius - 0.35, WORLD.drumRadius, 40), drumAuraMat);
   drumAuraRing.rotation.x = -Math.PI / 2;
   drumAuraRing.position.set(dx, dy + 0.15, dz);
-  group.add(drumAuraRing);
+  drumGroup.add(drumAuraRing);
 
-  // Hanging inscribed gate plaque (supports switching between 汜水前垒 & 虎牢雄关)
+  // Hanging inscribed gate plaque (supports switching between 汜水前垒 / 虎牢雄关 / custom city names)
   const plaqueTextures = {
     sishui: createPlaqueTexture('汜水前垒', '#691b18', '#e5ba5c', '#fff2cc'),
     hulao: createPlaqueTexture('虎牢雄关', '#3c1317', '#f0c665', '#fff4d4'),
@@ -326,7 +343,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   });
   const plaque = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.15, 0.28), plaqueMat);
   plaque.position.set(0, gateY + 6.75, wallZ + 2.65);
-  group.add(plaque);
+  siegeGroup.add(plaque);
 
   // 6 HDR Emissive Battle Lanterns (战灯) blooming under eaves
   const lanterns = new THREE.InstancedMesh(
@@ -342,7 +359,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     lanterns.setMatrixAt(i, lDummy.matrix);
   });
   lanterns.instanceMatrix.needsUpdate = true;
-  group.add(lanterns);
+  siegeGroup.add(lanterns);
 
   // Shared HDR emissive flickering flames InstancedMesh (4 fortress + 2 camp braziers)
   const flameGeo = new THREE.OctahedronGeometry(0.42, 0);
@@ -362,11 +379,11 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   });
   flames.instanceMatrix.needsUpdate = true;
   if (flames.instanceColor) flames.instanceColor.needsUpdate = true;
-  group.add(flames);
+  siegeGroup.add(flames);
 
   const gateTorchLight = new THREE.PointLight(0xff933b, 3.2, 28, 1.5);
   gateTorchLight.position.set(0, gateY + 4.4, wallZ + 4.5);
-  group.add(gateTorchLight);
+  siegeGroup.add(gateTorchLight);
 
   // Hinged breakable gate doors + staged damage overlays
   const leftGatePivot = new THREE.Group();
@@ -375,7 +392,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   const leftCrack1 = createGateCrackOverlay(true, 1);
   const leftCrack2 = createGateCrackOverlay(true, 2);
   leftGatePivot.add(leftCrack1, leftCrack2);
-  group.add(leftGatePivot);
+  siegeGroup.add(leftGatePivot);
 
   const rightGatePivot = new THREE.Group();
   rightGatePivot.position.set(4.35, gateY, wallZ + 0.4);
@@ -383,18 +400,18 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   const rightCrack1 = createGateCrackOverlay(false, 1);
   const rightCrack2 = createGateCrackOverlay(false, 2);
   rightGatePivot.add(rightCrack1, rightCrack2);
-  group.add(rightGatePivot);
+  siegeGroup.add(rightGatePivot);
 
-  // Outpost command flag animated banners
+  // Outpost command flag animated banners (inside movable outpostGroup)
   const outpostEnemyFlag = createFlutteringFlag('董', '#a32928', '#d4a351', 3.4, 4.0);
   outpostEnemyFlag.mesh.position.set(fx, fy + 8.3, fz);
-  group.add(outpostEnemyFlag.mesh);
+  outpostGroup.add(outpostEnemyFlag.mesh);
   flagsOut.push(outpostEnemyFlag);
 
   const outpostAllyFlag = createFlutteringFlag('刘', '#1d865f', '#e7be62', 3.4, 4.0);
   outpostAllyFlag.mesh.position.set(fx, fy + 2.6, fz);
   outpostAllyFlag.mesh.visible = false;
-  group.add(outpostAllyFlag.mesh);
+  outpostGroup.add(outpostAllyFlag.mesh);
   flagsOut.push(outpostAllyFlag);
 
   // Ground capture ring + vertical light pillar aura
@@ -408,7 +425,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   const captureRing = new THREE.Mesh(new THREE.RingGeometry(WORLD.flagRadius - 0.55, WORLD.flagRadius, 36), ringMat);
   captureRing.rotation.x = -Math.PI / 2;
   captureRing.position.set(fx, fy + 0.14, fz);
-  group.add(captureRing);
+  outpostGroup.add(captureRing);
 
   const fillMat = new THREE.MeshBasicMaterial({
     color: COLORS.allyJadeLight,
@@ -421,7 +438,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   captureFill.rotation.x = -Math.PI / 2;
   captureFill.position.set(fx, fy + 0.12, fz);
   captureFill.scale.set(0.01, 0.01, 1);
-  group.add(captureFill);
+  outpostGroup.add(captureFill);
 
   const pillarMat = new THREE.MeshBasicMaterial({
     color: 0x52f0b5,
@@ -433,7 +450,7 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
   });
   const capturePillar = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.8, 16, 16, 1, true), pillarMat);
   capturePillar.position.set(fx, fy + 8.0, fz);
-  group.add(capturePillar);
+  outpostGroup.add(capturePillar);
 
   let gateShake = 0;
   let gateOpenAngle = 0;
@@ -445,9 +462,23 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
     group,
     gatePos: new THREE.Vector3(0, gateY + 3.0, wallZ),
     flagPos: new THREE.Vector3(fx, fy + 8.5, fz),
+    setBattleMode(battleType = 'siege') {
+      const isSiege = battleType === 'siege';
+      siegeGroup.visible = isSiege;
+      gateTorchLight.visible = isSiege && torchEnabled;
+      // Translate outpost flag cleanly from (-30, -34) to (0, -30) in field battles!
+      if (isSiege) {
+        outpostGroup.position.set(0, 0, 0);
+        this.flagPos.set(fx, fy + 8.5, fz);
+      } else {
+        const ny = getTerrainHeight(0, -30);
+        outpostGroup.position.set(-fx, ny - fy, -30 - fz);
+        this.flagPos.set(0, ny + 8.5, -30);
+      }
+    },
     setTorchLight(enabled) {
       torchEnabled = !!enabled;
-      gateTorchLight.visible = torchEnabled;
+      gateTorchLight.visible = siegeGroup.visible && torchEnabled;
     },
     setStagePlaque(stageId) {
       const tex = plaqueTextures[stageId] || plaqueTextures.sishui;

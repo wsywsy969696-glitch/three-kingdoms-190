@@ -575,7 +575,8 @@ export function createEnvironment(scene, flagsOut) {
   scene.add(rimLight);
 
   // Smooth 128x128 PBR Terrain (1 draw call)
-  envGroup.add(createTerrainMesh());
+  const terrainMesh = createTerrainMesh();
+  envGroup.add(terrainMesh);
 
   // Custom Shader Creek Water (1 draw call)
   const creek = createCreekWater();
@@ -704,6 +705,17 @@ export function createEnvironment(scene, flagsOut) {
     if (tooClose) continue;
     treePositions.push({ x, z, s: 0.78 + rng() * 0.62, r: rng() * Math.PI * 2 });
   }
+  const outerTreeCount = treePositions.length;
+  // Extra 44 midfield ambush trees shown only in 'forest' battle terrain (0 extra draw calls!)
+  for (let attempt = 0; attempt < 300 && treePositions.length < outerTreeCount + 44; attempt++) {
+    const x = (rng() - 0.5) * 62;
+    const z = -26 + rng() * 50;
+    if (Math.abs(x) < 6.5 && z > 10) continue; // Keep starting camp clear
+    if (Math.hypot(x - WORLD.drumPos.x, z - WORLD.drumPos.z) < 7) continue;
+    if (Math.hypot(x, z + 30) < 7) continue; // Keep northern field flag clear
+    if (Math.abs(z - creekCenterZ(x)) < 3.6) continue;
+    treePositions.push({ x, z, s: 0.9 + rng() * 0.65, r: rng() * Math.PI * 2 });
+  }
   const trees = new THREE.InstancedMesh(treeGeo, treeMat, treePositions.length);
   trees.castShadow = true;
   trees.receiveShadow = true;
@@ -719,6 +731,7 @@ export function createEnvironment(scene, flagsOut) {
     else tint.setRGB(0.84, 0.95, 0.86);
     trees.setColorAt(idx, tint);
   });
+  trees.count = outerTreeCount;
   trees.instanceMatrix.needsUpdate = true;
   if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
   envGroup.add(trees);
@@ -885,6 +898,68 @@ export function createEnvironment(scene, flagsOut) {
     godRays,
     dustMotes,
     campFlamePositions,
+    applyBattleTerrain(targetScene, battleType = 'siege') {
+      if (battleType === 'forest') {
+        targetScene.background.setHex(0xb8cbb8);
+        targetScene.fog.color.setHex(0x8fa88b);
+        targetScene.fog.density = 0.0086;
+        terrainMesh.material.color.setHex(0xc8dec2);
+        grassMesh.visible = true;
+        creek.mesh.visible = true;
+        creek.mesh.scale.set(1, 1, 1);
+        creek.uniforms.uDeepColor.value.setHex(0x1f5a5c);
+        creek.uniforms.uShallowColor.value.setHex(0x4b938c);
+        trees.count = treePositions.length;
+        godRays.visible = true;
+        moteMat.color.setHex(0xc2f2b8);
+        sun.color.setHex(0xe8f5dc);
+        sun.intensity = 1.55;
+      } else if (battleType === 'ford') {
+        targetScene.background.setHex(0xcde0e0);
+        targetScene.fog.color.setHex(0xc2d6d4);
+        targetScene.fog.density = 0.0064;
+        terrainMesh.material.color.setHex(0xd8e8dc);
+        grassMesh.visible = true;
+        creek.mesh.visible = true;
+        creek.mesh.scale.set(1.15, 1, 2.75);
+        creek.uniforms.uDeepColor.value.setHex(0x1a6885);
+        creek.uniforms.uShallowColor.value.setHex(0x66c4c8);
+        trees.count = outerTreeCount;
+        godRays.visible = true;
+        moteMat.color.setHex(0xdcf6ff);
+        sun.color.setHex(0xf2f7ff);
+        sun.intensity = 1.85;
+      } else if (battleType === 'desert') {
+        targetScene.background.setHex(0xe5c38e);
+        targetScene.fog.color.setHex(0xd8ae72);
+        targetScene.fog.density = 0.0082;
+        terrainMesh.material.color.setHex(0xffd28f);
+        grassMesh.visible = false;
+        creek.mesh.visible = false;
+        trees.count = Math.min(20, outerTreeCount);
+        godRays.visible = true;
+        moteMat.color.setHex(0xffcc73);
+        sun.color.setHex(0xffe0ad);
+        sun.intensity = 2.05;
+      } else {
+        // 'siege' or 'plain' — warm golden hour classic meadow
+        targetScene.background.setHex(0xdfd0b2);
+        targetScene.fog.color.setHex(0xe0c7a0);
+        targetScene.fog.density = 0.0062;
+        terrainMesh.material.color.setHex(0xffffff);
+        grassMesh.visible = true;
+        creek.mesh.visible = battleType === 'siege';
+        creek.mesh.scale.set(1, 1, 1);
+        creek.uniforms.uDeepColor.value.setHex(0x216b80);
+        creek.uniforms.uShallowColor.value.setHex(0x69b8be);
+        trees.count = outerTreeCount;
+        godRays.visible = true;
+        moteMat.color.setHex(0xffe4a6);
+        sun.color.setHex(0xffeed0);
+        sun.intensity = 1.85;
+      }
+      trees.instanceMatrix.needsUpdate = true;
+    },
     update(dt, time) {
       // GPU shader time updates (zero CPU vertex loop!)
       creek.uniforms.uTime.value = time;

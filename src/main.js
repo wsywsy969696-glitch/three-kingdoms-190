@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import {
+  BATTLE_TERRAINS,
   FORMATIONS,
   OFFICERS,
   SKILLS,
@@ -22,7 +23,7 @@ import { createPostPipeline } from './game/postprocessing.js';
 
 import { FACTIONS, TERRAIN_META } from './game/world/chinaData.js';
 import { hexDistance, hexKey, hexToWorld } from './game/world/hexMath.js';
-import { createWorldSimulation, formatTurnDate } from './game/world/worldSimulation.js';
+import { CITY_FACILITIES, createWorldSimulation, formatTurnDate } from './game/world/worldSimulation.js';
 import { createWorldRenderer } from './game/world/worldRenderer.js';
 import { createWorldControls } from './game/world/worldControls.js';
 import { createChinaMinimap } from './game/world/chinaMinimap.js';
@@ -60,6 +61,8 @@ const enemyWillFill = document.getElementById('enemy-will-fill');
 const enemyCrestEl = document.getElementById('enemy-crest');
 const formationBadge = document.getElementById('formation-badge');
 const formationBadgeText = document.getElementById('formation-badge-text');
+const pillTerrain = document.getElementById('pill-terrain');
+const pillGate = document.getElementById('pill-gate');
 const gatePctEl = document.getElementById('gate-pct');
 const flagPctEl = document.getElementById('flag-pct');
 
@@ -79,6 +82,8 @@ const btnDismissRotate = document.getElementById('btn-dismiss-rotate');
 const btnCameraFocus = document.getElementById('btn-camera-focus');
 const focusLabel = document.getElementById('focus-label');
 
+const terrainDescEl = document.getElementById('terrain-desc');
+const terrainChips = Array.from(document.querySelectorAll('#terrain-picker .pick-chip'));
 const strategistDescEl = document.getElementById('strategist-desc');
 const stageChips = Array.from(document.querySelectorAll('#stage-picker .pick-chip'));
 const stratChips = Array.from(document.querySelectorAll('#strategist-picker .pick-chip'));
@@ -196,8 +201,19 @@ const dispatchOfficersEl = document.getElementById('dispatch-officers');
 const dispatchTypeBtns = Array.from(document.querySelectorAll('#dispatch-types .pick-chip'));
 const dispatchTroopsRange = document.getElementById('dispatch-troops-range');
 const dispatchTroopsVal = document.getElementById('dispatch-troops-val');
+const dispatchBonusEl = document.getElementById('dispatch-bonus');
 const btnCloseDispatch = document.getElementById('btn-close-dispatch');
 const btnConfirmDispatch = document.getElementById('btn-confirm-dispatch');
+
+const mapCityModal = document.getElementById('map-city-modal');
+const cityModalSub = document.getElementById('city-modal-sub');
+const cityModalTitle = document.getElementById('city-modal-title');
+const btnCloseCityModal = document.getElementById('btn-close-city-modal');
+const cityModalSummary = document.getElementById('city-modal-summary');
+const cityModalOfficers = document.getElementById('city-modal-officers');
+const btnCityModalDispatch = document.getElementById('btn-city-modal-dispatch');
+const cityFacilitiesGrid = document.getElementById('city-facilities-grid');
+const cityGovButtons = Array.from(document.querySelectorAll('#city-gov-actions .gov-btn'));
 
 const mapVictoryModal = document.getElementById('map-victory-modal');
 const mapVictoryReason = document.getElementById('map-victory-reason');
@@ -208,6 +224,7 @@ const btnMapRestart = document.getElementById('btn-map-restart');
 let appMode = 'title'; // 'title' | 'map' | 'battle'
 let activeMapBattleCtx = null;
 let launchedFromMap = false;
+let activeCityModalId = null;
 
 function haptic(pattern) {
   try {
@@ -244,9 +261,10 @@ const unitsRenderer = createUnitsRenderer(scene, flutteringFlags);
 const postPipeline = createPostPipeline(renderer, scene, camera);
 const audio = createAudio();
 
-// ---------- Selected Stage & Strategist ----------
+// ---------- Selected Stage, Terrain & Strategist ----------
 let selectedStageIdx = 0;
 let selectedStratId = 'jianYong';
+let selectedTerrain = 'siege';
 let activeDuel = null;
 let duelCloseTimer = null;
 
@@ -277,7 +295,7 @@ function applyQualityTier(tier) {
     env.sun.castShadow = true;
     setShadowMapResolution(2048);
     fortress.setTorchLight(true);
-    env.grassMesh.visible = true;
+    env.grassMesh.visible = sim.battleTerrain !== 'desert';
     env.cloudMesh.visible = true;
     env.godRays.visible = true;
     env.dustMotes.visible = true;
@@ -290,7 +308,7 @@ function applyQualityTier(tier) {
     env.sun.castShadow = true;
     setShadowMapResolution(1024);
     fortress.setTorchLight(true);
-    env.grassMesh.visible = true;
+    env.grassMesh.visible = sim.battleTerrain !== 'desert';
     env.cloudMesh.visible = true;
     env.godRays.visible = true;
     env.dustMotes.visible = true;
@@ -403,13 +421,19 @@ function showSettlement(simObj) {
 
   resultRankEl.textContent = computeRank(simObj);
 
-  const labelName = activeMapBattleCtx ? activeMapBattleCtx.cityName : simObj.stage.name;
+  const tMeta = BATTLE_TERRAINS[simObj.battleTerrain] || BATTLE_TERRAINS.siege;
+  const labelName = activeMapBattleCtx ? activeMapBattleCtx.cityName : simObj.battleTerrain === 'siege' ? simObj.stage.name : tMeta.name;
   if (simObj.victoryType === 'gate') {
     resultEra.textContent = `${labelName} · 破关大捷`;
     resultTitle.textContent = '大胜 · 攻破城门';
   } else if (simObj.victoryType === 'flag') {
-    resultEra.textContent = `${labelName} · 断粮夺旗`;
-    resultTitle.textContent = '大胜 · 夺旗立功';
+    if (simObj.battleTerrain === 'siege') {
+      resultEra.textContent = `${labelName} · 断粮夺旗`;
+      resultTitle.textContent = '大胜 · 夺旗立功';
+    } else {
+      resultEra.textContent = `${labelName} · 野战大捷`;
+      resultTitle.textContent = '大胜 · 旗开得胜';
+    }
   } else {
     resultEra.textContent = '胜败兵家常事';
     resultTitle.textContent = '暂退 · 重整旗鼓';
@@ -535,6 +559,9 @@ const worldSim = createWorldSimulation((type, payload) => {
     audio.playGateHit();
   } else if (type === 'victoryChime') {
     audio.playVictory();
+  } else if (type === 'fieldEngagePrompt') {
+    const tName = BATTLE_TERRAINS[payload.terrain]?.short || '平原';
+    showToast(`遭遇敌军【${payload.enemyArmy.officerName}】，可选「亲率3D${tName}战」或「沙盘交锋」！`, 'warn');
   } else if (type === 'cityEngagePrompt') {
     showToast(`大军已抵【${payload.settlement.name}】城下，请选择「亲率3D攻城」或「沙盘强攻」！`, 'warn');
   } else if (type === 'campaignVictory') {
@@ -543,6 +570,9 @@ const worldSim = createWorldSimulation((type, payload) => {
     mapVictoryModal.classList.remove('hidden');
   } else if (type === 'stateChange') {
     syncMapUI(true);
+    if (activeCityModalId && !mapCityModal.classList.contains('hidden')) {
+      renderCityModal();
+    }
   }
 });
 
@@ -551,7 +581,11 @@ const worldRenderer = createWorldRenderer(worldSim, sharedEnvMap);
 const worldControls = createWorldControls({
   canvas,
   camera: worldRenderer.camera,
-  isActive: () => appMode === 'map' && mapDispatchModal.classList.contains('hidden') && mapVictoryModal.classList.contains('hidden'),
+  isActive: () =>
+    appMode === 'map' &&
+    mapDispatchModal.classList.contains('hidden') &&
+    mapCityModal.classList.contains('hidden') &&
+    mapVictoryModal.classList.contains('hidden'),
   onTapNDC: (ndcX, ndcY) => {
     audio.unlock();
     const hit = worldRenderer.pickHexFromNDC(ndcX, ndcY);
@@ -640,6 +674,8 @@ function enterMapMode() {
   overlayResult.classList.add('hidden');
   overlayDuel.classList.add('hidden');
   overlayOfficers.classList.add('hidden');
+  mapCityModal.classList.add('hidden');
+  activeCityModalId = null;
   topHud.classList.add('hidden');
   worldLabelsEl.classList.add('hidden');
   floatTextsContainer.classList.add('hidden');
@@ -654,17 +690,20 @@ function enterMapMode() {
   chinaMinimap.draw(worldSim, worldControls.getFocusWorld(), true);
 }
 
-function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false) {
+function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false, terrainOverride = null) {
   audio.unlock();
   clearTimeout(duelCloseTimer);
   activeDuel = null;
   activeMapBattleCtx = mapBattleCtx;
   launchedFromMap = !!(fromMap || mapBattleCtx);
   if (typeof stageIdx === 'number') selectedStageIdx = stageIdx;
+  const bt = mapBattleCtx?.battleTerrain || terrainOverride || selectedTerrain || 'siege';
   appMode = 'battle';
 
   mapUi.classList.add('hidden');
   mapDispatchModal.classList.add('hidden');
+  mapCityModal.classList.add('hidden');
+  activeCityModalId = null;
   mapVictoryModal.classList.add('hidden');
   overlayStart.classList.add('hidden');
   overlayResult.classList.add('hidden');
@@ -680,14 +719,27 @@ function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false) {
   btnBackMap.classList.toggle('hidden', !launchedFromMap);
 
   clearFloatTexts();
+  sim.reset(true, {
+    stageIndex: selectedStageIdx,
+    strategistId: selectedStratId,
+    mapBattle: mapBattleCtx,
+    battleTerrain: bt,
+  });
+  env.applyBattleTerrain(scene, sim.battleTerrain);
+  fortress.setBattleMode(sim.battleTerrain);
   fortress.reset();
-  sim.reset(true, { stageIndex: selectedStageIdx, strategistId: selectedStratId, mapBattle: mapBattleCtx });
   syncStageIdentity();
   if (mapBattleCtx) {
-    fortress.setCustomPlaque(mapBattleCtx.plaque);
+    if (sim.battleTerrain === 'siege') fortress.setCustomPlaque(mapBattleCtx.plaque);
     enemyCrestEl.textContent = mapBattleCtx.bossChar;
     worldTags.enemyHero.name.textContent = mapBattleCtx.bossName;
   }
+
+  const tMeta = BATTLE_TERRAINS[sim.battleTerrain] || BATTLE_TERRAINS.siege;
+  pillGate.classList.toggle('hidden', sim.battleTerrain !== 'siege');
+  pillTerrain.textContent = tMeta.badgeText;
+  topHud.setAttribute('data-terrain', sim.battleTerrain);
+  lastHud.flagText = '';
 
   autoCheckTimer = 0;
   handleResize();
@@ -714,10 +766,28 @@ let dispatchCityId = null;
 let dispatchOfficerKey = 'guanYu';
 let dispatchUnitType = 'Cavalry';
 
+function updateDispatchBonusHint(city) {
+  if (!city) {
+    dispatchBonusEl.textContent = '';
+    return;
+  }
+  const stableLv = city.facilities?.stable || 0;
+  const smithyLv = city.facilities?.smithy || 0;
+  if (dispatchUnitType === 'Cavalry' && stableLv > 0) {
+    dispatchBonusEl.textContent = `厩舍 Lv.${stableLv} 加成：骑兵战力 +${stableLv * 12}% · 行动力 +${(stableLv * 0.5).toFixed(1)}`;
+  } else if (dispatchUnitType !== 'Cavalry' && smithyLv > 0) {
+    dispatchBonusEl.textContent = `锻冶厂 Lv.${smithyLv} 加成：${dispatchUnitType === 'Archer' ? '弓兵' : '枪兵'}战力 +${smithyLv * 12}%`;
+  } else {
+    dispatchBonusEl.textContent = '提示：扩建【厩舍/锻冶厂】可强化对应出征兵种';
+  }
+}
+
 function openDispatchModal(city) {
   dispatchCityId = city.id;
+  mapCityModal.classList.add('hidden');
+  activeCityModalId = null;
   dispatchTitleEl.textContent = `出征编队 · ${city.name}（可用 ${Math.max(0, city.troops - 500)}）`;
-  const avail = worldSim.getAvailableOfficers();
+  const avail = worldSim.getStationedOfficers(city.id);
   dispatchOfficersEl.innerHTML = '';
   const list = avail.length > 0 ? avail : [{ key: null, name: '义军偏将', war: 70 }];
   dispatchOfficerKey = list[0].key;
@@ -739,6 +809,7 @@ function openDispatchModal(city) {
   const defSend = Math.min(3500, maxSend);
   dispatchTroopsRange.value = String(defSend);
   dispatchTroopsVal.textContent = String(defSend);
+  updateDispatchBonusHint(city);
   mapDispatchModal.classList.remove('hidden');
 }
 
@@ -746,6 +817,7 @@ dispatchTypeBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     dispatchUnitType = btn.dataset.utype || 'Cavalry';
     dispatchTypeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+    updateDispatchBonusHint(worldSim.getSettlement(dispatchCityId));
   });
 });
 dispatchTroopsRange.addEventListener('input', () => {
@@ -766,6 +838,101 @@ btnConfirmDispatch.addEventListener('click', () => {
     worldControls.panTo(wp.x, wp.z, 38);
   }
   syncMapUI(true);
+});
+
+// ---------- City Domestic Governance Modal (城池内政) ----------
+function renderCityModal() {
+  const city = worldSim.getSettlement(activeCityModalId);
+  if (!city || city.faction !== 'liuBei') {
+    mapCityModal.classList.add('hidden');
+    activeCityModalId = null;
+    return;
+  }
+  const fac = worldSim.getFaction(city.faction);
+  const inc = worldSim.getCityIncomePreview(city);
+  const hasHighPol = (city.officers || []).some((o) => o.pol >= 80);
+  const wanderLeft = worldSim.wanderingPool.length;
+
+  cityModalSub.textContent = `${city.province} · ${fac.name}城池内政 · 在野可访 ${wanderLeft} 将`;
+  cityModalTitle.textContent = `${city.name}（金 ${fac.gold} / 粮 ${fac.food}）`;
+
+  cityModalSummary.innerHTML = [
+    `<span class="city-stat-chip">兵力<strong>${city.troops}</strong></span>`,
+    `<span class="city-stat-chip">城防<strong>${city.defense}/${city.maxDefense}</strong></span>`,
+    `<span class="city-stat-chip${(city.order ?? 80) >= 85 ? ' good' : ''}">治安<strong>${city.order ?? 80}</strong></span>`,
+    `<span class="city-stat-chip good">每旬产<strong>金+${inc.gold} 粮+${inc.food}</strong></span>`,
+    hasHighPol ? '<span class="city-stat-chip good"><strong>名臣监造 -15%</strong></span>' : '',
+  ].join('');
+
+  cityModalOfficers.innerHTML = '';
+  const roster = city.officers || [];
+  if (roster.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'officer-empty';
+    empty.textContent = '驻城武将：暂无（可召军回城或点击下方招贤）';
+    cityModalOfficers.appendChild(empty);
+  } else {
+    roster.forEach((o) => {
+      const chip = document.createElement('span');
+      chip.className = 'officer-chip';
+      chip.innerHTML = `${o.name}<em>武${o.war} 政${o.pol}</em>`;
+      cityModalOfficers.appendChild(chip);
+    });
+  }
+
+  cityFacilitiesGrid.innerHTML = '';
+  CITY_FACILITIES.forEach((def) => {
+    const curLv = city.facilities?.[def.id] || 0;
+    const maxed = curLv >= def.maxLv;
+    const cost = worldSim.getFacilityUpgradeCost(city, def.id);
+    const card = document.createElement('div');
+    card.className = `fac-card${maxed ? ' maxed' : ''}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fac-up-btn';
+    btn.textContent = maxed ? '已达满级' : `扩建 Lv.${curLv + 1}（${cost}金）`;
+    btn.disabled = maxed || fac.gold < cost;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.unlock();
+      haptic(14);
+      worldSim.upgradeFacility(city.id, def.id);
+    });
+    card.innerHTML = `<div class="fac-head"><strong>${def.name}</strong><span class="fac-lv">Lv.${curLv}/${def.maxLv}</span></div><div class="fac-desc">${def.desc}</div>`;
+    card.appendChild(btn);
+    cityFacilitiesGrid.appendChild(card);
+  });
+}
+
+function openCityModal(city) {
+  if (!city || city.faction !== 'liuBei') return;
+  activeCityModalId = city.id;
+  mapDispatchModal.classList.add('hidden');
+  renderCityModal();
+  mapCityModal.classList.remove('hidden');
+}
+
+btnCloseCityModal.addEventListener('click', () => {
+  mapCityModal.classList.add('hidden');
+  activeCityModalId = null;
+});
+btnCityModalDispatch.addEventListener('click', () => {
+  const city = worldSim.getSettlement(activeCityModalId);
+  if (city) openDispatchModal(city);
+});
+cityGovButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (!activeCityModalId) return;
+    audio.unlock();
+    haptic(12);
+    const action = btn.dataset.gov;
+    if (action === 'recruit') worldSim.recruitCity(activeCityModalId);
+    else if (action === 'patrol') worldSim.patrolCity(activeCityModalId);
+    else if (action === 'search') worldSim.searchTalent(activeCityModalId);
+    else if (action === 'buyFood') worldSim.tradeResources(activeCityModalId, 'buyFood');
+    else if (action === 'sellFood') worldSim.tradeResources(activeCityModalId, 'sellFood');
+    else if (action === 'drill') worldSim.drillCity(activeCityModalId);
+  });
 });
 
 // ---------- Grand Map UI Sync ----------
@@ -790,15 +957,18 @@ function syncMapUI(force = false) {
   const selCity = worldSim.getSettlement(worldSim.selectedCityId);
   const pending = worldSim.pendingEngage;
 
+  const nearCityForSel = selArmy ? worldSim.getNearbyAllyCity(selArmy.id) : null;
   const uiKey = [
     worldSim.turn,
     totals.cities,
     totals.gold,
     totals.food,
     totals.troops,
-    selArmy ? `A${selArmy.id}:${selArmy.col},${selArmy.row}:${selArmy.troops}:${selArmy.mp.toFixed(1)}` : '',
-    selCity ? `C${selCity.id}:${selCity.faction}:${selCity.troops}:${selCity.defense}:${selCity.commerce}` : '',
-    pending ? `P${pending.armyId}-${pending.cityId}` : '',
+    selArmy ? `A${selArmy.id}:${selArmy.col},${selArmy.row}:${selArmy.troops}:${selArmy.mp.toFixed(1)}:${nearCityForSel?.id || ''}` : '',
+    selCity
+      ? `C${selCity.id}:${selCity.faction}:${selCity.troops}:${selCity.defense}:${selCity.order ?? 80}:${(selCity.officers || []).length}:${Object.values(selCity.facilities || {}).join(',')}`
+      : '',
+    pending ? `P${pending.kind || 'city'}:${pending.armyId}-${pending.cityId || pending.targetArmyId || ''}:${pending.terrain || ''}` : '',
     worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
   ].join('|');
 
@@ -813,21 +983,43 @@ function syncMapUI(force = false) {
     mapCardActions.innerHTML = '';
 
     if (pending) {
-      const pa = worldSim.getArmy(pending.armyId);
-      const pc = worldSim.getSettlement(pending.cityId);
-      if (pa && pc) {
-        mapCardDot.style.background = worldSim.getFaction(pc.faction).color;
-        mapCardTitle.textContent = `兵临城下 · ${pc.name}`;
-        mapCardSub.textContent = `${worldSim.getFaction(pc.faction).name} · 守将 ${pc.bossName}`;
-        mapCardStats.textContent = `我军 ${pa.troops} vs 守军 ${pc.troops} · 城防 ${pc.defense}`;
-        addActionBtn('亲率3D攻城', 'danger', () => {
-          const ctx = worldSim.build3DBattleContext(pa.id, pc.id);
-          if (ctx) enterBattleMode(ctx.stageIndex, ctx, true);
-        });
-        addActionBtn('沙盘强攻', 'primary', () => {
-          worldSim.sandboxAttackCity(pa.id, pc.id);
-          syncMapUI(true);
-        });
+      if (pending.kind === 'army') {
+        const pa = worldSim.getArmy(pending.armyId);
+        const enemy = worldSim.getArmy(pending.targetArmyId);
+        if (pa && enemy) {
+          const tId = pending.terrain || 'plain';
+          const tName = BATTLE_TERRAINS[tId]?.short || '平原';
+          const tDesc = BATTLE_TERRAINS[tId]?.badgeText || '平原野战';
+          mapCardDot.style.background = worldSim.getFaction(enemy.faction).color;
+          mapCardTitle.textContent = `野战遭遇 · ${enemy.officerName}军`;
+          mapCardSub.textContent = `${tDesc}`;
+          mapCardStats.textContent = `我军 ${pa.troops} vs 敌军 ${enemy.troops} · 地形【${tName}】`;
+          addActionBtn(`⚔ 亲率3D${tName}战`, 'danger', () => {
+            const ctx = worldSim.build3DFieldBattleContext(pa.id, enemy.id);
+            if (ctx) enterBattleMode(ctx.stageIndex, ctx, true, ctx.battleTerrain);
+          });
+          addActionBtn('沙盘快速交锋', 'primary', () => {
+            worldSim.resolveFieldSkirmish(pa, enemy);
+            syncMapUI(true);
+          });
+        }
+      } else {
+        const pa = worldSim.getArmy(pending.armyId);
+        const pc = worldSim.getSettlement(pending.cityId);
+        if (pa && pc) {
+          mapCardDot.style.background = worldSim.getFaction(pc.faction).color;
+          mapCardTitle.textContent = `兵临城下 · ${pc.name}`;
+          mapCardSub.textContent = `${worldSim.getFaction(pc.faction).name} · 守将 ${pc.bossName}`;
+          mapCardStats.textContent = `我军 ${pa.troops} vs 守军 ${pc.troops} · 城防 ${pc.defense}`;
+          addActionBtn('亲率3D攻城', 'danger', () => {
+            const ctx = worldSim.build3DBattleContext(pa.id, pc.id);
+            if (ctx) enterBattleMode(ctx.stageIndex, ctx, true, 'siege');
+          });
+          addActionBtn('沙盘强攻', 'primary', () => {
+            worldSim.sandboxAttackCity(pa.id, pc.id);
+            syncMapUI(true);
+          });
+        }
       }
     } else if (selArmy) {
       const fac = worldSim.getFaction(selArmy.faction);
@@ -837,13 +1029,30 @@ function syncMapUI(force = false) {
       mapCardSub.textContent = `${fac.name} (${selArmy.col},${selArmy.row})`;
       mapCardStats.textContent = `兵 ${selArmy.troops} · 气 ${selArmy.will} · 行动力 ${selArmy.mp.toFixed(1)}/${selArmy.maxMp.toFixed(1)}`;
       if (selArmy.faction === 'liuBei') {
+        if (nearCityForSel) {
+          addActionBtn(`回城休整(${nearCityForSel.name})`, 'primary', () => {
+            worldSim.garrisonArmyToCity(selArmy.id, nearCityForSel.id);
+          });
+        }
         addActionBtn('驻扎回气', '', () => worldSim.restArmy(selArmy.id));
         const adjEnemyCity = worldSim.settlements.find(
           (c) => c.faction !== 'liuBei' && c.faction !== 'neutral' && hexDistance(selArmy, c) === 1,
         );
         if (adjEnemyCity) {
           addActionBtn(`攻打${adjEnemyCity.name}`, 'danger', () => {
-            worldSim.pendingEngage = { armyId: selArmy.id, cityId: adjEnemyCity.id };
+            worldSim.pendingEngage = { kind: 'city', armyId: selArmy.id, cityId: adjEnemyCity.id, terrain: 'siege' };
+            syncMapUI(true);
+          });
+        }
+        const adjEnemyArmy = worldSim.armies.find(
+          (e) => e.faction !== 'liuBei' && e.troops > 0 && hexDistance(selArmy, e) === 1,
+        );
+        if (adjEnemyArmy) {
+          const eCell = worldSim.grid.cellMap.get(hexKey(adjEnemyArmy.col, adjEnemyArmy.row));
+          const bt = eCell?.terrain === 'forest' ? 'forest' : eCell?.terrain === 'ford' || eCell?.terrain === 'water' ? 'ford' : eCell?.terrain === 'desert' ? 'desert' : 'plain';
+          const tName = BATTLE_TERRAINS[bt]?.short || '平原';
+          addActionBtn(`${tName}战${adjEnemyArmy.officerName}`, 'danger', () => {
+            worldSim.pendingEngage = { kind: 'army', armyId: selArmy.id, targetArmyId: adjEnemyArmy.id, terrain: bt };
             syncMapUI(true);
           });
         }
@@ -853,41 +1062,47 @@ function syncMapUI(force = false) {
       mapCardDot.style.background = fac.color;
       mapCardTitle.textContent = `${selCity.name}（${selCity.province}）`;
       mapCardSub.textContent = `${fac.name} · 守将 ${selCity.bossName}`;
-      mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 商 ${selCity.commerce} / 农 ${selCity.farm}`;
       if (selCity.faction === 'liuBei') {
-        addActionBtn('出征', 'primary', () => openDispatchModal(selCity));
-        addActionBtn('征兵(350金)', '', () => worldSim.recruitCity(selCity.id));
-        addActionBtn('开发(300金)', '', () => worldSim.developCity(selCity.id));
-        addActionBtn('治军(150金)', '', () => worldSim.drillCity(selCity.id));
-      } else if (selCity.faction !== 'neutral') {
-        const adjAlly = worldSim.armies.find((a) => a.faction === 'liuBei' && a.troops > 0 && hexDistance(a, selCity) === 1);
-        if (adjAlly) {
-          addActionBtn('亲率3D攻城', 'danger', () => {
-            const ctx = worldSim.build3DBattleContext(adjAlly.id, selCity.id);
-            if (ctx) enterBattleMode(ctx.stageIndex, ctx, true);
-          });
-          addActionBtn('沙盘强攻', 'primary', () => {
-            worldSim.sandboxAttackCity(adjAlly.id, selCity.id);
-            syncMapUI(true);
-          });
-        } else {
-          addActionBtn('演武攻打此城', 'danger', () => {
-            const fakeArmy = worldSim.armies.find((a) => a.faction === 'liuBei') || { id: -1, troops: 6000 };
-            const ctx = {
-              cityId: selCity.id,
-              cityName: selCity.name,
-              plaque: selCity.size === 'pass' ? selCity.name : `${selCity.name}雄关`,
-              bossKey: selCity.id === 'luoyang' || selCity.bossKey === 'luBu' ? 'luBu' : 'huaXiong',
-              bossName: selCity.bossName,
-              bossChar: fac.char,
-              factionName: fac.name,
-              allyArmyId: fakeArmy.id,
-              allyTroops: fakeArmy.troops,
-              enemyTroops: selCity.troops,
-              stageIndex: selCity.id === 'luoyang' ? 1 : 0,
-            };
-            enterBattleMode(ctx.stageIndex, ctx, true);
-          });
+        const offCount = (selCity.officers || []).length;
+        mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 治安 ${selCity.order ?? 80} · 驻将 ${offCount}`;
+        addActionBtn('内政建设', 'primary', () => openCityModal(selCity));
+        addActionBtn('出征', '', () => openDispatchModal(selCity));
+        addActionBtn('征兵', '', () => worldSim.recruitCity(selCity.id));
+        addActionBtn('招贤', '', () => worldSim.searchTalent(selCity.id));
+      } else {
+        mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 商 ${selCity.commerce} / 农 ${selCity.farm}`;
+        if (selCity.faction !== 'neutral') {
+          const adjAlly = worldSim.armies.find((a) => a.faction === 'liuBei' && a.troops > 0 && hexDistance(a, selCity) === 1);
+          if (adjAlly) {
+            addActionBtn('亲率3D攻城', 'danger', () => {
+              const ctx = worldSim.build3DBattleContext(adjAlly.id, selCity.id);
+              if (ctx) enterBattleMode(ctx.stageIndex, ctx, true, 'siege');
+            });
+            addActionBtn('沙盘强攻', 'primary', () => {
+              worldSim.sandboxAttackCity(adjAlly.id, selCity.id);
+              syncMapUI(true);
+            });
+          } else {
+            addActionBtn('演武攻打此城', 'danger', () => {
+              const fakeArmy = worldSim.armies.find((a) => a.faction === 'liuBei') || { id: -1, troops: 6000 };
+              const ctx = {
+                kind: 'city',
+                battleTerrain: 'siege',
+                cityId: selCity.id,
+                cityName: selCity.name,
+                plaque: selCity.size === 'pass' ? selCity.name : `${selCity.name}雄关`,
+                bossKey: selCity.id === 'luoyang' || selCity.bossKey === 'luBu' ? 'luBu' : 'huaXiong',
+                bossName: selCity.bossName,
+                bossChar: fac.char,
+                factionName: fac.name,
+                allyArmyId: fakeArmy.id,
+                allyTroops: fakeArmy.troops,
+                enemyTroops: selCity.troops,
+                stageIndex: selCity.id === 'luoyang' ? 1 : 0,
+              };
+              enterBattleMode(ctx.stageIndex, ctx, true, 'siege');
+            });
+          }
         }
       }
     } else if (worldSim.selectedHex) {
@@ -903,10 +1118,15 @@ function syncMapUI(force = false) {
   const now = performance.now();
   if (force || now - mapTelemetryAt > 400) {
     mapTelemetryAt = now;
+    const focusCity =
+      (selCity && selCity.faction === 'liuBei' ? selCity : null) ||
+      worldSim.getSettlement('pingyuan');
     mapTopHud.setAttribute('data-drawcalls', String(renderer.info.render.calls));
     mapTopHud.setAttribute('data-turn', String(worldSim.turn));
     mapTopHud.setAttribute('data-cities', String(totals.cities));
     mapTopHud.setAttribute('data-armies', String(worldSim.armies.length));
+    mapTopHud.setAttribute('data-order', String(focusCity?.order ?? 0));
+    mapTopHud.setAttribute('data-officers', String((focusCity?.officers || []).length));
     mapTopHud.setAttribute(
       'data-selected-hex',
       worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
@@ -1242,6 +1462,15 @@ btnOfficers.addEventListener('click', () => toggleOfficersModal());
 btnCloseOfficers.addEventListener('click', () => toggleOfficersModal(false));
 
 // ---------- Event Bindings ----------
+terrainChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const tId = chip.getAttribute('data-terrain') || 'siege';
+    selectedTerrain = BATTLE_TERRAINS[tId] ? tId : 'siege';
+    terrainChips.forEach((c) => c.classList.toggle('active', c === chip));
+    terrainDescEl.textContent = BATTLE_TERRAINS[selectedTerrain].desc;
+  });
+});
+
 stageChips.forEach((chip) => {
   chip.addEventListener('click', () => {
     selectedStageIdx = Number(chip.getAttribute('data-stage')) || 0;
@@ -1259,10 +1488,14 @@ stratChips.forEach((chip) => {
 });
 
 btnEnterMap.addEventListener('click', enterMapMode);
-btnStart.addEventListener('click', () => enterBattleMode(selectedStageIdx, null));
-btnReplay.addEventListener('click', () => enterBattleMode(sim.stageIndex, activeMapBattleCtx));
-btnNextStage.addEventListener('click', () => enterBattleMode(Math.min(STAGES.length - 1, sim.stageIndex + 1), null));
-btnResetQuick.addEventListener('click', () => enterBattleMode(sim.stageIndex, activeMapBattleCtx));
+btnStart.addEventListener('click', () => enterBattleMode(selectedStageIdx, null, false, selectedTerrain));
+btnReplay.addEventListener('click', () =>
+  enterBattleMode(sim.stageIndex, activeMapBattleCtx, launchedFromMap, activeMapBattleCtx?.battleTerrain || sim.battleTerrain),
+);
+btnNextStage.addEventListener('click', () => enterBattleMode(Math.min(STAGES.length - 1, sim.stageIndex + 1), null, false, 'siege'));
+btnResetQuick.addEventListener('click', () =>
+  enterBattleMode(sim.stageIndex, activeMapBattleCtx, launchedFromMap, activeMapBattleCtx?.battleTerrain || sim.battleTerrain),
+);
 btnBackMap.addEventListener('click', () => returnFromBattleToMap(false));
 btnResultBackMap.addEventListener('click', () => returnFromBattleToMap(true));
 
@@ -1285,7 +1518,7 @@ btnMapOverview.addEventListener('click', () => {
   audio.unlock();
   worldControls.focusChinaOverview();
 });
-btnMapQuick3d.addEventListener('click', () => enterBattleMode(selectedStageIdx, null, true));
+btnMapQuick3d.addEventListener('click', () => enterBattleMode(selectedStageIdx, null, true, selectedTerrain));
 btnMapMute.addEventListener('click', () => {
   audio.setMuted(!audio.isMuted());
   btnMapMute.classList.toggle('muted', audio.isMuted());
@@ -1295,6 +1528,8 @@ btnMapMenu.addEventListener('click', () => {
   appMode = 'title';
   mapUi.classList.add('hidden');
   mapDispatchModal.classList.add('hidden');
+  mapCityModal.classList.add('hidden');
+  activeCityModalId = null;
   topHud.classList.remove('hidden');
   overlayStart.classList.remove('hidden');
 });
@@ -1442,7 +1677,7 @@ function syncHUD(force = false) {
     enemyWillFill.style.width = `${ew}%`;
   }
 
-  const gatePct = Math.round((sim.gateHp / sim.gateMaxHp) * 100);
+  const gatePct = sim.gateMaxHp > 0 ? Math.round((sim.gateHp / sim.gateMaxHp) * 100) : 0;
   if (force || gatePct !== lastHud.gate) {
     lastHud.gate = gatePct;
     gatePctEl.textContent = `${gatePct}%`;
@@ -1576,7 +1811,7 @@ function updateWorldTags(dt) {
     applyTagTransform(heroTagList[i].el, heroTagList[i].pt);
   }
 
-  if (sim.gateHp > 0) {
+  if (sim.battleTerrain === 'siege' && sim.gateHp > 0) {
     const gPt = projectTagPos(WORLD.gatePos.x, getTerrainHeight(0, WORLD.wallZ) + 12.6, WORLD.wallZ, true);
     if (gPt && gPt.y < 86) gPt.y = 86;
     applyTagTransform(worldTags.gate.el, gPt);
@@ -1586,12 +1821,16 @@ function updateWorldTags(dt) {
   const drumPt = projectTagPos(WORLD.drumPos.x, getTerrainHeight(WORLD.drumPos.x, WORLD.drumPos.z) + 6.8, WORLD.drumPos.z, true);
   applyTagTransform(worldTags.drum.el, drumPt);
 
-  const fText = sim.flagCapture >= 1 ? '我军粮旗' : sim.flagContested ? '粮仓争夺' : '粮仓帅旗';
+  const isSiege = sim.battleTerrain === 'siege';
+  const fText = isSiege
+    ? sim.flagCapture >= 1 ? '我军粮旗' : sim.flagContested ? '粮仓争夺' : '粮仓帅旗'
+    : sim.flagCapture >= 1 ? '我军帅旗' : sim.flagContested ? '帅旗争夺' : '北阵帅旗';
   if (fText !== lastHud.flagText) {
     lastHud.flagText = fText;
     worldTags.flag.text.textContent = fText;
   }
-  const fPt = projectTagPos(WORLD.flagPos.x, getTerrainHeight(WORLD.flagPos.x, WORLD.flagPos.z) + 11.4, WORLD.flagPos.z, true);
+  const fp = sim.getActiveFlagPos();
+  const fPt = projectTagPos(fp.x, getTerrainHeight(fp.x, fp.z) + 11.4, fp.z, true);
   if (fPt && fPt.y < 86) fPt.y = 86;
   applyTagTransform(worldTags.flag.el, fPt);
   worldTags.flag.fill.style.width = `${Math.round(sim.flagCapture * 100)}%`;
@@ -1666,7 +1905,8 @@ function animate(now) {
   env.update(dt, time);
   updateFlutteringFlags(flutteringFlags, time);
   fortress.updateDrumAura(time, sim.allyNearDrum);
-  fortress.update(dt, time, sim.gateHp / sim.gateMaxHp, sim.flagCapture, sim.flagContested, sim.flagAllyDom);
+  const gateRatio = sim.gateMaxHp > 0 ? sim.gateHp / sim.gateMaxHp : 1;
+  fortress.update(dt, time, gateRatio, sim.flagCapture, sim.flagContested, sim.flagAllyDom);
   unitsRenderer.sync(sim, time, dt);
   controls.updateCamera(dt, sim, time);
 
@@ -1689,10 +1929,12 @@ window.__TK190 = {
       phase: sim.phase,
       paused: sim.paused,
       stageIndex: sim.stageIndex,
+      battleTerrain: sim.battleTerrain,
       turn: worldSim.turn,
       playerCities: totals.cities,
       totalCities: totals.totalCities,
       worldArmies: worldSim.armies.length,
+      pingyuanOfficers: (worldSim.getSettlement('pingyuan')?.officers || []).length,
       selectedHex: worldSim.selectedHex,
       worldDrawCalls: appMode === 'map' ? renderer.info.render.calls : 0,
       fps: Math.round(smoothFps),

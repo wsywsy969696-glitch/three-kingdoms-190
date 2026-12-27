@@ -14,13 +14,36 @@ const UNIT_TYPES = {
   Archer: { name: '弓兵', maxMp: 3.8, atk: 1.08, def: 0.88 },
 };
 
-const OFFICER_POOL = [
-  { key: 'liuBei', name: '刘备', char: '刘', war: 74, lead: 78 },
-  { key: 'guanYu', name: '关羽', char: '关', war: 97, lead: 95 },
-  { key: 'zhangFei', name: '张飞', char: '张', war: 98, lead: 85 },
-  { key: 'jianYong', name: '简雍', char: '简', war: 42, lead: 62 },
-  { key: 'miZhu', name: '糜竺', char: '糜', war: 36, lead: 58 },
+export const CITY_FACILITIES = [
+  { id: 'market', name: '市场', maxLv: 3, baseCost: 280, desc: '每级每旬产金 +110' },
+  { id: 'farm', name: '农场', maxLv: 3, baseCost: 260, desc: '每级每旬产粮 +420' },
+  { id: 'barracks', name: '兵舍', maxLv: 3, baseCost: 300, desc: '征兵+600 · 回城伤兵恢复+8%' },
+  { id: 'smithy', name: '锻冶厂', maxLv: 3, baseCost: 320, desc: '出征枪/弓战力 +12%/级' },
+  { id: 'stable', name: '厩舍', maxLv: 3, baseCost: 320, desc: '骑兵战力+12% · 行动力+0.5/级' },
+  { id: 'walls', name: '城防工坊', maxLv: 3, baseCost: 280, desc: '城防上限+400 · 自动修防' },
 ];
+
+export const CORE_OFFICERS = {
+  liuBei: { key: 'liuBei', name: '刘备', char: '刘', war: 74, lead: 78, int: 76, pol: 82, cha: 99, skill: '仁德' },
+  guanYu: { key: 'guanYu', name: '关羽', char: '关', war: 97, lead: 95, int: 75, pol: 62, cha: 93, skill: '神将' },
+  zhangFei: { key: 'zhangFei', name: '张飞', char: '张', war: 98, lead: 85, int: 30, pol: 22, cha: 45, skill: '斗神' },
+  jianYong: { key: 'jianYong', name: '简雍', char: '简', war: 42, lead: 62, int: 72, pol: 68, cha: 76, skill: '鼓舞' },
+  miZhu: { key: 'miZhu', name: '糜竺', char: '糜', war: 36, lead: 58, int: 78, pol: 88, cha: 74, skill: '补给' },
+};
+
+export const WANDERING_OFFICERS = [
+  { key: 'zhaoYun', name: '赵云', char: '赵', war: 96, lead: 91, int: 76, pol: 65, cha: 81, skill: '洞察' },
+  { key: 'xuShu', name: '徐庶', char: '徐', war: 64, lead: 84, int: 93, pol: 80, cha: 82, skill: '军师' },
+  { key: 'sunQian', name: '孙乾', char: '孙', war: 36, lead: 52, int: 76, pol: 82, cha: 84, skill: '连环' },
+  { key: 'chenDao', name: '陈到', char: '陈', war: 82, lead: 80, int: 65, pol: 52, cha: 70, skill: '白毦' },
+  { key: 'maLiang', name: '马良', char: '良', war: 34, lead: 46, int: 87, pol: 89, cha: 85, skill: '白眉' },
+  { key: 'weiYan', name: '魏延', char: '魏', war: 92, lead: 85, int: 69, pol: 49, cha: 45, skill: '奇袭' },
+];
+
+const ALL_OFFICER_MAP = {
+  ...CORE_OFFICERS,
+  ...Object.fromEntries(WANDERING_OFFICERS.map((o) => [o.key, o])),
+};
 
 const DEKAD_NAMES = ['上旬', '中旬', '下旬'];
 
@@ -33,6 +56,13 @@ export function formatTurnDate(turn) {
   return `${year}年${month}月${DEKAD_NAMES[dekad]}`;
 }
 
+export function mapHexToBattleTerrain(terrain) {
+  if (terrain === 'forest') return 'forest';
+  if (terrain === 'ford' || terrain === 'water') return 'ford';
+  if (terrain === 'desert') return 'desert';
+  return 'plain';
+}
+
 export function createWorldSimulation(onEvent = () => {}) {
   let nextArmyId = 1;
 
@@ -43,6 +73,7 @@ export function createWorldSimulation(onEvent = () => {}) {
     settlements: [],
     settlementMap: new Map(),
     armies: [],
+    wanderingPool: [],
     chronicle: [],
     floatEvents: [],
 
@@ -51,7 +82,7 @@ export function createWorldSimulation(onEvent = () => {}) {
     selectedCityId: null,
     reachableData: { reachable: new Map(), attackable: new Map() },
     previewPath: [],
-    pendingEngage: null, // { armyId, cityId } after moving adjacent to an enemy city
+    pendingEngage: null, // { kind: 'city'|'army', armyId, cityId?, targetArmyId?, terrain }
     campaignWon: false,
     busy: false,
 
@@ -91,6 +122,26 @@ export function createWorldSimulation(onEvent = () => {}) {
       return this.factions[id] || FACTIONS.neutral;
     },
 
+    getCityIncomePreview(city) {
+      const f = city.facilities || {};
+      const orderMult = 0.65 + (city.order ?? 85) / 280;
+      const gold = Math.round((45 + city.commerce * 1.4 + (f.market || 0) * 110) * orderMult);
+      const food = Math.round((160 + city.farm * 4.5 + (f.farm || 0) * 420) * orderMult);
+      return { gold, food };
+    },
+
+    getFacilityUpgradeCost(city, facId) {
+      const def = CITY_FACILITIES.find((d) => d.id === facId);
+      if (!def) return 9999;
+      const curLv = city.facilities?.[facId] || 0;
+      let cost = def.baseCost * (curLv + 1);
+      // High-politics stationed officer grants 15% discount (名臣监造)
+      if ((city.officers || []).some((o) => o.pol >= 80)) {
+        cost = Math.round(cost * 0.85);
+      }
+      return cost;
+    },
+
     getPlayerTotals() {
       let cities = 0;
       let totalTroops = 0;
@@ -113,9 +164,25 @@ export function createWorldSimulation(onEvent = () => {}) {
       };
     },
 
-    spawnArmy({ faction, officerKey = null, officerName, char, unitType = 'Cavalry', troops = 5000, col, row, war = 75, lead = 75 }) {
+    getStationedOfficers(cityId) {
+      const city = this.getSettlement(cityId);
+      return city ? city.officers || [] : [];
+    },
+
+    getNearbyAllyCity(armyId) {
+      const army = this.getArmy(armyId);
+      if (!army || army.faction !== 'liuBei') return null;
+      return (
+        this.settlements.find((s) => s.faction === 'liuBei' && hexDistance(army, s) === 0) ||
+        this.settlements.find((s) => s.faction === 'liuBei' && hexDistance(army, s) === 1) ||
+        null
+      );
+    },
+
+    spawnArmy({ faction, officerKey = null, officerName, char, unitType = 'Cavalry', troops = 5000, col, row, war = 75, lead = 75, int = 60, pol = 50, cha = 60, mpBonus = 0, atkBonus = 1.0 }) {
       const ut = UNIT_TYPES[unitType] || UNIT_TYPES.Cavalry;
       const wp = hexToWorld(col, row);
+      const maxMp = ut.maxMp + mpBonus;
       const army = {
         id: nextArmyId++,
         faction,
@@ -126,10 +193,14 @@ export function createWorldSimulation(onEvent = () => {}) {
         troops,
         maxTroops: troops,
         will: 100,
-        mp: ut.maxMp,
-        maxMp: ut.maxMp,
+        mp: maxMp,
+        maxMp,
         war,
         lead,
+        int,
+        pol,
+        cha,
+        atkBonus,
         col,
         row,
         visualX: wp.x,
@@ -153,16 +224,33 @@ export function createWorldSimulation(onEvent = () => {}) {
       for (const [id, f] of Object.entries(FACTIONS)) {
         this.factions[id] = {
           ...f,
-          gold: id === 'liuBei' ? 2200 : id === 'dongZhuo' ? 4000 : 1800,
+          gold: id === 'liuBei' ? 2400 : id === 'dongZhuo' ? 4000 : 1800,
           food: id === 'liuBei' ? 12000 : id === 'dongZhuo' ? 24000 : 10000,
         };
       }
 
-      this.settlements = ALL_SETTLEMENTS.map((s) => ({
-        ...s,
-        maxDefense: s.defense,
-        will: s.faction === 'dongZhuo' ? 88 : 80,
-      }));
+      this.wanderingPool = WANDERING_OFFICERS.map((o) => ({ ...o, stamina: 100 }));
+
+      this.settlements = ALL_SETTLEMENTS.map((s) => {
+        const isPingyuan = s.id === 'pingyuan';
+        return {
+          ...s,
+          maxDefense: s.defense,
+          will: s.faction === 'dongZhuo' ? 88 : 80,
+          order: isPingyuan ? 88 : 80,
+          facilities: isPingyuan
+            ? { market: 1, farm: 1, barracks: 1, smithy: 0, stable: 1, walls: 0 }
+            : { market: s.size === 'capital' ? 2 : 1, farm: 1, barracks: 1, smithy: 0, stable: 0, walls: 0 },
+          officers: isPingyuan
+            ? [
+                { ...CORE_OFFICERS.guanYu, stamina: 100 },
+                { ...CORE_OFFICERS.zhangFei, stamina: 100 },
+                { ...CORE_OFFICERS.jianYong, stamina: 100 },
+                { ...CORE_OFFICERS.miZhu, stamina: 100 },
+              ]
+            : [],
+        };
+      });
       this.settlementMap = new Map();
       for (const s of this.settlements) {
         this.settlementMap.set(s.id, s);
@@ -176,7 +264,7 @@ export function createWorldSimulation(onEvent = () => {}) {
       this.pendingEngage = null;
       this.previewPath = [];
 
-      // Player starting field army next to Pingyuan (ready to march immediately!)
+      // Player starting field army next to Pingyuan (can either march out OR recall into Pingyuan immediately!)
       const liuArmy = this.spawnArmy({
         faction: 'liuBei',
         officerKey: 'liuBei',
@@ -188,9 +276,12 @@ export function createWorldSimulation(onEvent = () => {}) {
         row: 9,
         war: 74,
         lead: 78,
+        int: 76,
+        pol: 82,
+        cha: 99,
       });
 
-      // Iconic AD 190 rival field armies patrolling around the grand map
+      // Iconic AD 190 rival field armies across varied terrains (plain/forest/ford/desert!)
       this.spawnArmy({ faction: 'dongZhuo', officerKey: 'huaXiong', officerName: '华雄', char: '华', unitType: 'Cavalry', troops: 5500, col: 20, row: 12, war: 92, lead: 86 });
       this.spawnArmy({ faction: 'dongZhuo', officerKey: 'luBu', officerName: '吕布', char: '吕', unitType: 'Cavalry', troops: 7200, col: 18, row: 12, war: 100, lead: 90 });
       this.spawnArmy({ faction: 'caoCao', officerName: '夏侯惇', char: '曹', unitType: 'Cavalry', troops: 5200, col: 21, row: 12, war: 90, lead: 84 });
@@ -199,12 +290,11 @@ export function createWorldSimulation(onEvent = () => {}) {
       this.spawnArmy({ faction: 'liuBiao', officerName: '黄忠', char: '表', unitType: 'Archer', troops: 5000, col: 17, row: 17, war: 93, lead: 86 });
       this.spawnArmy({ faction: 'gongsunZan', officerName: '赵云', char: '公', unitType: 'Cavalry', troops: 5200, col: 24, row: 6, war: 96, lead: 91 });
 
-      // Select Liu Bei army right at startup so reachable hexes illuminate immediately!
       this.selectedArmyId = liuArmy.id;
       this.selectedCityId = null;
       this.selectedHex = { col: liuArmy.col, row: liuArmy.row };
       this.recomputeReachable();
-      this.addChronicle('初平元年1月上旬：反董讨逆起兵，请点击翠绿六角格率刘备军出征！');
+      this.addChronicle('初平元年1月上旬：可指挥刘备军出征遇敌触发多地形3D战斗，或点击回城休整/建设平原内政！');
     },
 
     recomputeReachable() {
@@ -233,19 +323,6 @@ export function createWorldSimulation(onEvent = () => {}) {
       this.reachableData = computeReachableHexes(this.grid, army.col, army.row, army.mp, blockedSet, enemyMap);
     },
 
-    getDeployedOfficerKeys() {
-      const set = new Set();
-      for (const a of this.armies) {
-        if (a.faction === 'liuBei' && a.troops > 0 && a.officerKey) set.add(a.officerKey);
-      }
-      return set;
-    },
-
-    getAvailableOfficers() {
-      const deployed = this.getDeployedOfficerKeys();
-      return OFFICER_POOL.filter((o) => !deployed.has(o.key));
-    },
-
     selectHex(col, row) {
       if (this.busy) return;
       const k = hexKey(col, row);
@@ -254,7 +331,7 @@ export function createWorldSimulation(onEvent = () => {}) {
 
       const selectedArmy = this.getArmy(this.selectedArmyId);
 
-      // 1) If player army selected and tapped an attackable enemy/city tile
+      // 1) Attackable enemy army or enemy city
       if (selectedArmy && selectedArmy.faction === 'liuBei') {
         const atkNode = this.reachableData.attackable.get(k);
         if (atkNode) {
@@ -270,27 +347,33 @@ export function createWorldSimulation(onEvent = () => {}) {
 
           const after = () => {
             if (targetArmy && targetArmy.faction !== 'liuBei') {
-              this.resolveFieldSkirmish(selectedArmy, targetArmy);
-              this.recomputeReachable();
+              const tCell = this.grid.cellMap.get(hexKey(targetArmy.col, targetArmy.row));
+              const battleTerrain = mapHexToBattleTerrain(tCell?.terrain);
+              this.selectedArmyId = selectedArmy.id;
+              this.selectedHex = { col: targetArmy.col, row: targetArmy.row };
+              this.pendingEngage = {
+                kind: 'army',
+                armyId: selectedArmy.id,
+                targetArmyId: targetArmy.id,
+                terrain: battleTerrain,
+              };
+              this.emit('fieldEngagePrompt', { army: selectedArmy, enemyArmy: targetArmy, terrain: battleTerrain });
               this.emit('stateChange', {});
             } else if (targetCity && targetCity.faction !== 'liuBei') {
               this.selectedCityId = targetCity.id;
               this.selectedHex = { col: targetCity.col, row: targetCity.row };
-              this.pendingEngage = { armyId: selectedArmy.id, cityId: targetCity.id };
+              this.pendingEngage = { kind: 'city', armyId: selectedArmy.id, cityId: targetCity.id, terrain: 'siege' };
               this.emit('cityEngagePrompt', { army: selectedArmy, settlement: targetCity });
               this.emit('stateChange', {});
             }
           };
 
-          if (path.length > 0) {
-            this.moveArmyAlongPath(selectedArmy, path, after);
-          } else {
-            after();
-          }
+          if (path.length > 0) this.moveArmyAlongPath(selectedArmy, path, after);
+          else after();
           return;
         }
 
-        // 2) If player tapped a green reachable movement hex
+        // 2) Green reachable movement hex
         const moveNode = this.reachableData.reachable.get(k);
         if (moveNode) {
           const path = reconstructPath(this.reachableData.reachable, col, row, selectedArmy.col, selectedArmy.row);
@@ -305,7 +388,7 @@ export function createWorldSimulation(onEvent = () => {}) {
         }
       }
 
-      // 3) Otherwise select the army or settlement on that hex
+      // 3) Select army / city / terrain hex
       this.pendingEngage = null;
       this.selectedHex = { col, row };
       const armyHere = this.getArmyAt(col, row);
@@ -347,6 +430,7 @@ export function createWorldSimulation(onEvent = () => {}) {
       city.faction = factionId;
       city.defense = Math.max(Math.round(city.maxDefense * 0.55), 800);
       city.troops = Math.max(city.troops, 1600);
+      city.order = Math.max(55, city.order - 15);
       const fName = FACTIONS[factionId]?.name || factionId;
       const msg = captureMsg || `${fName}占领了${city.province}要地【${city.name}】！`;
       this.addChronicle(msg);
@@ -368,6 +452,7 @@ export function createWorldSimulation(onEvent = () => {}) {
     },
 
     resolveFieldSkirmish(attacker, defender) {
+      if (!attacker || !defender) return;
       const utA = UNIT_TYPES[attacker.unitType] || UNIT_TYPES.Infantry;
       const utD = UNIT_TYPES[defender.unitType] || UNIT_TYPES.Infantry;
       let counterMult = 1.0;
@@ -383,7 +468,7 @@ export function createWorldSimulation(onEvent = () => {}) {
       const terrainBonus = 1 + (TERRAIN_META[defCell?.terrain]?.defBonus || 0);
 
       const dmgToDef = Math.round(
-        Math.max(450, (attacker.troops * 0.28 + attacker.war * 14) * utA.atk * counterMult / (utD.def * terrainBonus)),
+        Math.max(450, (attacker.troops * 0.28 + attacker.war * 14) * utA.atk * (attacker.atkBonus || 1) * counterMult / (utD.def * terrainBonus)),
       );
       const dmgToAtk = Math.round(
         Math.max(250, (defender.troops * 0.2 + defender.war * 10) * utD.atk / utA.def),
@@ -410,7 +495,10 @@ export function createWorldSimulation(onEvent = () => {}) {
       if (attacker.troops <= 0 && attacker.id === this.selectedArmyId) {
         this.selectedArmyId = null;
       }
+      this.pendingEngage = null;
       this.armies = this.armies.filter((a) => a.troops > 0);
+      this.recomputeReachable();
+      this.emit('stateChange', {});
     },
 
     sandboxAttackCity(armyId, cityId) {
@@ -450,6 +538,60 @@ export function createWorldSimulation(onEvent = () => {}) {
       return true;
     },
 
+    // ---------- Recall Officer & Troops back into Friendly City ----------
+    garrisonArmyToCity(armyId, cityId) {
+      const army = this.getArmy(armyId);
+      const city = this.getSettlement(cityId);
+      if (!army || !city || army.faction !== 'liuBei' || city.faction !== 'liuBei') return false;
+      if (hexDistance(army, city) > 1) {
+        this.emit('toast', { text: '请先靠近我方城池后再回城休整！', tone: 'warn' });
+        return false;
+      }
+
+      const barracksLv = city.facilities?.barracks || 0;
+      const wounded = Math.max(0, (army.maxTroops || army.troops) - army.troops);
+      const healed = Math.round(wounded * (0.12 + barracksLv * 0.08));
+      const returnTroops = army.troops + healed;
+
+      city.troops = Math.min(25000, city.troops + returnTroops);
+      city.will = Math.min(100, Math.max(city.will, Math.round((city.will + army.will) * 0.55)));
+
+      // Return officer cleanly to the city's stationed roster
+      if (army.officerKey) {
+        const exists = (city.officers || []).some((o) => o.key === army.officerKey);
+        if (!exists) {
+          const base = ALL_OFFICER_MAP[army.officerKey] || {
+            key: army.officerKey,
+            name: army.officerName,
+            char: army.char,
+            war: army.war,
+            lead: army.lead,
+            int: army.int || 60,
+            pol: army.pol || 50,
+            cha: army.cha || 60,
+            skill: '统御',
+          };
+          city.officers.push({ ...base, stamina: 100 });
+        }
+      }
+
+      this.armies = this.armies.filter((a) => a.id !== army.id);
+      this.pendingEngage = null;
+      this.selectedArmyId = null;
+      this.selectedCityId = city.id;
+      this.selectedHex = { col: city.col, row: city.row };
+      this.recomputeReachable();
+
+      const msg = healed > 0
+        ? `${army.officerName}率部回【${city.name}】休整，归队${army.troops}并恢复伤兵${healed}！`
+        : `${army.officerName}率部回【${city.name}】休整，可随时更换兵种重出征！`;
+      this.addChronicle(msg);
+      this.spawnFloat(city.col, city.row, `回城 +${returnTroops}`, '#7ff2c2');
+      this.emit('rally', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
     dispatchArmy(cityId, { officerKey, unitType = 'Cavalry', troops = 3000 }) {
       const city = this.getSettlement(cityId);
       if (!city || city.faction !== 'liuBei') return null;
@@ -459,7 +601,6 @@ export function createWorldSimulation(onEvent = () => {}) {
         return null;
       }
 
-      // Find free passable adjacent hex around city
       const neighbors = getHexNeighbors(city.col, city.row);
       const freeSpot = neighbors.find((nb) => {
         const cell = this.grid.cellMap.get(hexKey(nb.col, nb.row));
@@ -470,7 +611,20 @@ export function createWorldSimulation(onEvent = () => {}) {
         return null;
       }
 
-      const off = OFFICER_POOL.find((o) => o.key === officerKey) || { key: null, name: '义军偏将', char: '刘', war: 70, lead: 68 };
+      const roster = city.officers || [];
+      let offIdx = officerKey ? roster.findIndex((o) => o.key === officerKey) : -1;
+      let off;
+      if (offIdx >= 0) {
+        off = roster.splice(offIdx, 1)[0];
+      } else {
+        off = { key: null, name: '义军偏将', char: '刘', war: 70, lead: 68, int: 58, pol: 48, cha: 56 };
+      }
+
+      const stableLv = city.facilities?.stable || 0;
+      const smithyLv = city.facilities?.smithy || 0;
+      const mpBonus = unitType === 'Cavalry' ? stableLv * 0.5 : 0;
+      const atkBonus = 1.0 + (unitType === 'Cavalry' ? stableLv * 0.12 : smithyLv * 0.12);
+
       city.troops -= sendTroops;
       this.factions.liuBei.food = Math.max(0, this.factions.liuBei.food - Math.round(sendTroops * 0.25));
 
@@ -485,16 +639,132 @@ export function createWorldSimulation(onEvent = () => {}) {
         row: freeSpot.row,
         war: off.war,
         lead: off.lead,
+        int: off.int,
+        pol: off.pol,
+        cha: off.cha,
+        mpBonus,
+        atkBonus,
       });
+      army.will = city.will || 90;
 
       this.selectedArmyId = army.id;
       this.selectedCityId = null;
       this.selectedHex = { col: army.col, row: army.row };
       this.recomputeReachable();
-      this.addChronicle(`${off.name}率${UNIT_TYPES[unitType].name}${sendTroops}人自【${city.name}】出征！`);
+      const buffNote = atkBonus > 1.01 ? `（设施强化+${Math.round((atkBonus - 1) * 100)}%）` : '';
+      this.addChronicle(`${off.name}率${UNIT_TYPES[unitType].name}${sendTroops}人自【${city.name}】出征！${buffNote}`);
       this.emit('drum', {});
       this.emit('stateChange', {});
       return army;
+    },
+
+    // ---------- San11 Domestic Governance APIs ----------
+    upgradeFacility(cityId, facId) {
+      const city = this.getSettlement(cityId);
+      const def = CITY_FACILITIES.find((d) => d.id === facId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction !== 'liuBei' || !def) return false;
+      const curLv = city.facilities?.[facId] || 0;
+      if (curLv >= def.maxLv) {
+        this.emit('toast', { text: `${def.name}已达满级 Lv.${def.maxLv}！`, tone: 'info' });
+        return false;
+      }
+      const cost = this.getFacilityUpgradeCost(city, facId);
+      if (f.gold < cost) {
+        this.emit('toast', { text: `金库不足（升级${def.name}需 ${cost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= cost;
+      city.facilities[facId] = curLv + 1;
+      if (facId === 'walls') {
+        city.maxDefense += 400;
+        city.defense = Math.min(city.maxDefense, city.defense + 400);
+      } else if (facId === 'market') {
+        city.commerce = Math.min(180, city.commerce + 18);
+      } else if (facId === 'farm') {
+        city.farm = Math.min(180, city.farm + 18);
+      }
+      this.spawnFloat(city.col, city.row, `${def.name} Lv.${curLv + 1}`, '#ffe17a');
+      this.addChronicle(`【${city.name}】扩建${def.name}至 Lv.${curLv + 1}！`);
+      this.emit('rally', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    patrolCity(cityId) {
+      const city = this.getSettlement(cityId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction !== 'liuBei') return false;
+      if (f.gold < 120) {
+        this.emit('toast', { text: '金库不足（巡查需 120 金）！', tone: 'warn' });
+        return false;
+      }
+      f.gold -= 120;
+      city.order = Math.min(100, (city.order ?? 80) + 22);
+      let bonus = '';
+      if (city.order >= 92 && Math.random() < 0.55) {
+        f.food += 600;
+        bonus = '，百姓感念献粮600';
+      }
+      this.spawnFloat(city.col, city.row, `治安 ${city.order}`, '#7ff2c2');
+      this.addChronicle(`【${city.name}】巡查安民，治安升至 ${city.order}${bonus}。`);
+      this.emit('rally', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    searchTalent(cityId) {
+      const city = this.getSettlement(cityId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction !== 'liuBei') return false;
+      if (f.gold < 180) {
+        this.emit('toast', { text: '金库不足（搜索招贤需 180 金）！', tone: 'warn' });
+        return false;
+      }
+      f.gold -= 180;
+      if (this.wanderingPool.length > 0) {
+        const picked = this.wanderingPool.shift();
+        city.officers.push({ ...picked, stamina: 100 });
+        this.spawnFloat(city.col, city.row, `登庸 ${picked.name}!`, '#ffe27a');
+        this.addChronicle(`【${city.name}】访得在野名将【${picked.name}（武${picked.war}/智${picked.int}）】倾心来投！`);
+        this.emit('victoryChime', {});
+      } else {
+        f.gold += 360;
+        f.food += 1200;
+        this.spawnFloat(city.col, city.row, '豪绅献金360/粮1200', '#ffe27a');
+        this.addChronicle(`【${city.name}】探访地方豪绅，获赠金 360、粮 1200！`);
+        this.emit('rally', {});
+      }
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    tradeResources(cityId, mode = 'buyFood') {
+      const city = this.getSettlement(cityId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction !== 'liuBei') return false;
+      if (mode === 'buyFood') {
+        if (f.gold < 200) {
+          this.emit('toast', { text: '金库不足（买粮需 200 金）！', tone: 'warn' });
+          return false;
+        }
+        f.gold -= 200;
+        f.food += 1400;
+        this.spawnFloat(city.col, city.row, '粮草 +1400', '#8ef5c4');
+        this.addChronicle(`【${city.name}】以金 200 购入军粮 1400。`);
+      } else {
+        if (f.food < 1400) {
+          this.emit('toast', { text: '粮仓不足（卖粮需 1400 粮）！', tone: 'warn' });
+          return false;
+        }
+        f.food -= 1400;
+        f.gold += 180;
+        this.spawnFloat(city.col, city.row, '金库 +180', '#ffe17a');
+        this.addChronicle(`【${city.name}】售出余粮 1400，换得军资 180 金。`);
+      }
+      this.emit('drum', {});
+      this.emit('stateChange', {});
+      return true;
     },
 
     recruitCity(cityId) {
@@ -506,10 +776,14 @@ export function createWorldSimulation(onEvent = () => {}) {
         return false;
       }
       f.gold -= 350;
-      city.troops += 1800;
+      const barracksLv = city.facilities?.barracks || 0;
+      const hasLiu = (city.officers || []).some((o) => o.key === 'liuBei');
+      const gain = Math.round((1500 + barracksLv * 600) * (hasLiu ? 1.2 : 1.0));
+      city.troops = Math.min(25000, city.troops + gain);
+      city.order = Math.max(30, (city.order ?? 80) - 6);
       city.will = Math.max(60, city.will - 5);
-      this.spawnFloat(city.col, city.row, '征兵 +1800', '#6ef5bf');
-      this.addChronicle(`【${city.name}】招募义勇，增兵 1800。`);
+      this.spawnFloat(city.col, city.row, `征兵 +${gain}`, '#6ef5bf');
+      this.addChronicle(`【${city.name}】招募义勇，增兵 ${gain}（治安 ${city.order}）。`);
       this.emit('drum', {});
       this.emit('stateChange', {});
       return true;
@@ -524,9 +798,9 @@ export function createWorldSimulation(onEvent = () => {}) {
         return false;
       }
       f.gold -= 300;
-      city.commerce = Math.min(150, city.commerce + 25);
-      city.farm = Math.min(150, city.farm + 25);
-      this.spawnFloat(city.col, city.row, '内政 +25', '#ffe17a');
+      city.commerce = Math.min(180, city.commerce + 25);
+      city.farm = Math.min(180, city.farm + 25);
+      this.spawnFloat(city.col, city.row, '商农 +25', '#ffe17a');
       this.addChronicle(`【${city.name}】兴修商农，商业 ${city.commerce} / 农业 ${city.farm}。`);
       this.emit('rally', {});
       this.emit('stateChange', {});
@@ -563,6 +837,7 @@ export function createWorldSimulation(onEvent = () => {}) {
       return true;
     },
 
+    // ---------- 3D Battle Context Builders (Siege + 4 Field Terrains!) ----------
     build3DBattleContext(armyId, cityId) {
       const army = this.getArmy(armyId);
       const city = this.getSettlement(cityId);
@@ -570,6 +845,8 @@ export function createWorldSimulation(onEvent = () => {}) {
       const isLuBu = city.bossKey === 'luBu' || city.id === 'luoyang';
       const isHuaXiong = city.bossKey === 'huaXiong' || city.id === 'hulao';
       return {
+        kind: 'city',
+        battleTerrain: 'siege',
         cityId: city.id,
         cityName: city.name,
         plaque: city.size === 'pass' ? `${city.name}` : `${city.name}雄关`,
@@ -578,30 +855,81 @@ export function createWorldSimulation(onEvent = () => {}) {
         bossChar: isLuBu ? '吕' : isHuaXiong ? '华' : this.getFaction(city.faction).char,
         factionName: this.getFaction(city.faction).name,
         allyArmyId: army.id,
+        allyUnitType: army.unitType,
         allyTroops: army.troops,
         enemyTroops: city.troops,
         stageIndex: isLuBu ? 1 : 0,
       };
     },
 
+    build3DFieldBattleContext(armyId, targetArmyId) {
+      const army = this.getArmy(armyId);
+      const enemy = this.getArmy(targetArmyId);
+      if (!army || !enemy) return null;
+      const tCell = this.grid.cellMap.get(hexKey(enemy.col, enemy.row));
+      const battleTerrain = mapHexToBattleTerrain(tCell?.terrain);
+      const tName = { plain: '平原', forest: '密林', ford: '渡口', desert: '戈壁' }[battleTerrain] || '平原';
+      const isLuBu = enemy.officerKey === 'luBu';
+      return {
+        kind: 'army',
+        battleTerrain,
+        terrainName: tName,
+        cityId: null,
+        cityName: `${tName}遭遇战`,
+        plaque: `${tName}战场`,
+        bossKey: isLuBu ? 'luBu' : 'huaXiong',
+        bossName: enemy.officerName,
+        bossChar: enemy.char,
+        factionName: this.getFaction(enemy.faction).name,
+        allyArmyId: army.id,
+        targetArmyId: enemy.id,
+        allyUnitType: army.unitType,
+        allyTroops: army.troops,
+        enemyTroops: enemy.troops,
+        stageIndex: isLuBu ? 1 : 0,
+      };
+    },
+
     apply3DBattleResult(ctx, victory, allySurviveRatio = 0.7) {
       if (!ctx) return;
-      const city = this.getSettlement(ctx.cityId);
       const army = this.getArmy(ctx.allyArmyId);
-      if (victory && city) {
-        this.factions.liuBei.gold += 680;
-        this.factions.liuBei.food += 2800;
-        if (army) {
-          army.troops = Math.max(1200, Math.round(army.troops * Math.max(0.45, allySurviveRatio)));
-          army.will = 100;
+
+      if (ctx.kind === 'army') {
+        const enemy = this.getArmy(ctx.targetArmyId);
+        if (victory) {
+          this.factions.liuBei.gold += 380;
+          this.factions.liuBei.food += 1400;
+          if (enemy) enemy.troops = 0;
+          this.armies = this.armies.filter((a) => a.troops > 0);
+          if (army) {
+            army.troops = Math.max(1000, Math.round(army.troops * Math.max(0.5, allySurviveRatio)));
+            army.will = 100;
+            army.mp = Math.max(1.2, army.mp - 1.5);
+          }
+          this.addChronicle(`亲率3D${ctx.terrainName}战击溃${ctx.bossName}军！获金 380、粮 1400！`);
+        } else if (army) {
+          army.troops = Math.max(600, Math.round(army.troops * Math.max(0.42, allySurviveRatio)));
           army.mp = 0;
+          this.addChronicle(`${ctx.terrainName}遭遇战暂退，整备再战。`);
         }
-        this.captureSettlement(city, 'liuBei', `亲率大军攻破【${city.name}】！缴获金 680、粮 2800！`);
-      } else if (army) {
-        army.troops = Math.max(800, Math.round(army.troops * Math.max(0.4, allySurviveRatio)));
-        army.mp = 0;
-        this.addChronicle(`攻打【${city?.name || ''}】暂告失利，收兵整顿。`);
+      } else {
+        const city = this.getSettlement(ctx.cityId);
+        if (victory && city) {
+          this.factions.liuBei.gold += 680;
+          this.factions.liuBei.food += 2800;
+          if (army) {
+            army.troops = Math.max(1200, Math.round(army.troops * Math.max(0.45, allySurviveRatio)));
+            army.will = 100;
+            army.mp = 0;
+          }
+          this.captureSettlement(city, 'liuBei', `亲率大军攻破【${city.name}】！缴获金 680、粮 2800！`);
+        } else if (army) {
+          army.troops = Math.max(800, Math.round(army.troops * Math.max(0.4, allySurviveRatio)));
+          army.mp = 0;
+          this.addChronicle(`攻打【${city?.name || ''}】暂告失利，收兵整顿。`);
+        }
       }
+
       this.pendingEngage = null;
       this.recomputeReachable();
       this.emit('stateChange', {});
@@ -612,14 +940,19 @@ export function createWorldSimulation(onEvent = () => {}) {
       this.turn += 1;
       this.pendingEngage = null;
 
-      // 1) Income settlement per faction
+      // 1) Facility & order-scaled income per city + auto repair/recruit
       for (const s of this.settlements) {
         if (s.faction === 'neutral') continue;
         const f = this.factions[s.faction];
         if (!f) continue;
-        f.gold += Math.round(45 + s.commerce * 2.4);
-        f.food += Math.round(180 + s.farm * 8.5);
-        s.troops = Math.min(s.size === 'capital' ? 18000 : 12000, s.troops + 120);
+        const inc = this.getCityIncomePreview(s);
+        f.gold += inc.gold;
+        f.food += inc.food;
+        const barracksLv = s.facilities?.barracks || 0;
+        const wallsLv = s.facilities?.walls || 0;
+        s.troops = Math.min(s.size === 'capital' ? 22000 : 18000, s.troops + 120 + barracksLv * 110);
+        if (wallsLv > 0) s.defense = Math.min(s.maxDefense, s.defense + wallsLv * 200);
+        for (const o of s.officers || []) o.stamina = 100;
       }
 
       // 2) Restore MP for all armies
@@ -629,7 +962,7 @@ export function createWorldSimulation(onEvent = () => {}) {
         a.will = Math.min(100, a.will + 4);
       }
 
-      // 3) Lightweight active warlord AI (Dong Zhuo, Cao Cao, Yuan Shao, Sun Jian, Liu Biao)
+      // 3) Lightweight active warlord AI
       const aiEvents = [];
       const activeFactions = ['dongZhuo', 'caoCao', 'yuanShao', 'sunJian', 'liuBiao', 'gongsunZan'];
       for (const fId of activeFactions) {
@@ -637,7 +970,6 @@ export function createWorldSimulation(onEvent = () => {}) {
         for (const a of aiArmies) {
           if (Math.random() > 0.55) continue;
           const nbs = getHexNeighbors(a.col, a.row);
-          // Prefer stepping into adjacent neutral city
           const neutCityNb = nbs.find((nb) => {
             const c = this.getSettlementAt(nb.col, nb.row);
             return c && c.faction === 'neutral';
@@ -653,7 +985,6 @@ export function createWorldSimulation(onEvent = () => {}) {
             aiEvents.push(`${FACTIONS[fId].name}夺${c.name}`);
             continue;
           }
-          // Otherwise patrol toward a neighboring passable road/plain tile without clumping
           const candidates = nbs.filter((nb) => {
             const cell = this.grid.cellMap.get(hexKey(nb.col, nb.row));
             return cell && cell.passable && !this.getArmyAt(nb.col, nb.row) && !this.getSettlementAt(nb.col, nb.row);
@@ -672,7 +1003,7 @@ export function createWorldSimulation(onEvent = () => {}) {
       }
 
       const dateStr = formatTurnDate(this.turn);
-      const summary = aiEvents.length > 0 ? `${dateStr} · 钱粮已收，${aiEvents.slice(0, 2).join('、')}。` : `${dateStr} · 诸城钱粮已入库，三军行动力回满！`;
+      const summary = aiEvents.length > 0 ? `${dateStr} · 钱粮已收，${aiEvents.slice(0, 2).join('、')}。` : `${dateStr} · 诸城按设施结算钱粮，三军行动力回满！`;
       this.addChronicle(summary);
       this.emit('drum', {});
       this.recomputeReachable();
@@ -681,19 +1012,17 @@ export function createWorldSimulation(onEvent = () => {}) {
     },
 
     step(dt) {
-      // Advance float text popups
       for (let i = this.floatEvents.length - 1; i >= 0; i--) {
         this.floatEvents[i].life -= dt;
         if (this.floatEvents[i].life <= 0) this.floatEvents.splice(i, 1);
       }
 
-      // Smoothly step moving armies along hex paths
       let anyMoving = false;
       for (const a of this.armies) {
         if (a.troops <= 0 || !a.moveTo) continue;
         anyMoving = true;
         a.bobPhase += dt * 14;
-        a.moveProgress += dt * 4.4; // ~0.23s per hex — snappy and juicy!
+        a.moveProgress += dt * 4.4;
         const pFrom = hexToWorld(a.moveFrom.col, a.moveFrom.row);
         const pTo = hexToWorld(a.moveTo.col, a.moveTo.row);
         const t = Math.min(1, a.moveProgress);
@@ -709,7 +1038,6 @@ export function createWorldSimulation(onEvent = () => {}) {
           a.visualX = pTo.x;
           a.visualZ = pTo.z;
 
-          // Auto-occupy neutral empty city when stepped onto!
           const cityHere = this.getSettlementAt(a.col, a.row);
           if (cityHere && cityHere.faction === 'neutral') {
             this.captureSettlement(cityHere, a.faction);

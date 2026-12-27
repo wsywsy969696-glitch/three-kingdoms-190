@@ -67,6 +67,7 @@
       data-stage="0"
       data-will="100/80"
       data-duel="0"
+      data-terrain="siege"
     >
       <div class="force-panel force-ally">
         <div class="crest crest-ally">刘</div>
@@ -90,6 +91,7 @@
           <span id="formation-badge-text">锋矢阵 · 突击</span>
         </div>
         <div class="objective-pills">
+          <span class="obj-pill terrain-pill" id="pill-terrain">攻城 · 破门夺旗</span>
           <span class="obj-pill" id="pill-gate">城门 <strong id="gate-pct">100%</strong></span>
           <span class="obj-pill" id="pill-flag">粮旗 <strong id="flag-pct">0%</strong></span>
         </div>
@@ -240,6 +242,8 @@
         data-cities="1"
         data-selected-hex="24,9"
         data-armies="8"
+        data-order="88"
+        data-officers="4"
       >
         <div class="map-brand">
           <div class="crest crest-ally">刘</div>
@@ -311,8 +315,40 @@
         <div class="picker-block">
           <span class="picker-label">携兵：<strong id="dispatch-troops-val">3000</strong></span>
           <input type="range" id="dispatch-troops-range" min="1000" max="7500" step="500" value="3000" class="dispatch-slider" />
+          <div class="dispatch-bonus" id="dispatch-bonus"></div>
         </div>
         <button type="button" id="btn-confirm-dispatch" class="primary-cta">鸣鼓发兵</button>
+      </div>
+    </div>
+
+    <!-- City Domestic Governance Modal (城池内政) -->
+    <div id="map-city-modal" class="overlay-screen hidden">
+      <div class="lacquer-card city-modal-card">
+        <div class="city-modal-head">
+          <div class="city-modal-title-wrap">
+            <span class="card-era" id="city-modal-sub">冀州 · 城池内政</span>
+            <strong class="city-modal-title" id="city-modal-title">平原</strong>
+          </div>
+          <button type="button" class="duel-retreat" id="btn-close-city-modal">返回沙盘</button>
+        </div>
+
+        <div class="city-summary-row" id="city-modal-summary"></div>
+
+        <div class="city-officers-strip">
+          <div class="officer-chips" id="city-modal-officers"></div>
+          <button type="button" class="map-act-btn primary city-dispatch-btn" id="btn-city-modal-dispatch">出征</button>
+        </div>
+
+        <div class="fac-grid" id="city-facilities-grid"></div>
+
+        <div class="gov-actions" id="city-gov-actions">
+          <button type="button" class="gov-btn jade" data-gov="recruit"><strong>征兵</strong><span>350金</span></button>
+          <button type="button" class="gov-btn" data-gov="patrol"><strong>巡查</strong><span>120金/+治安</span></button>
+          <button type="button" class="gov-btn gold" data-gov="search"><strong>招贤</strong><span>180金/寻将</span></button>
+          <button type="button" class="gov-btn" data-gov="buyFood"><strong>买粮</strong><span>200金换1400</span></button>
+          <button type="button" class="gov-btn" data-gov="sellFood"><strong>卖粮</strong><span>1400粮换180</span></button>
+          <button type="button" class="gov-btn" data-gov="drill"><strong>治军</strong><span>150金/+防气</span></button>
+        </div>
       </div>
     </div>
 
@@ -329,17 +365,28 @@
       </div>
     </div>
 
-    <!-- Start Overlay (Grand Map Primary Entry + Classic 3D Siege Selector) -->
+    <!-- Start Overlay (Grand Map Primary Entry + Multi-Terrain 3D Battle Selector) -->
     <div id="overlay-start" class="overlay-screen">
       <div class="lacquer-card start-card">
         <div class="card-era">初平元年 · 公元一九〇年 · 三国志11典藏系统</div>
         <h1 class="game-title">三国 · 190</h1>
 
         <button type="button" id="btn-enter-map" class="primary-cta grand-cta">
-          大地图逐鹿（42城六角沙盘）
+          大地图逐鹿（42城沙盘 · 内政 · 野战）
         </button>
 
-        <div class="start-divider"><span>或直入经典 3D 攻城战场</span></div>
+        <div class="start-divider"><span>或直入多地形 3D 战场</span></div>
+
+        <div class="picker-block">
+          <div class="picker-row terrain-picker-row" id="terrain-picker">
+            <button type="button" class="pick-chip active" data-terrain="siege">攻城</button>
+            <button type="button" class="pick-chip" data-terrain="plain">平原</button>
+            <button type="button" class="pick-chip" data-terrain="forest">密林</button>
+            <button type="button" class="pick-chip" data-terrain="ford">渡口</button>
+            <button type="button" class="pick-chip" data-terrain="desert">戈壁</button>
+          </div>
+          <div class="terrain-desc" id="terrain-desc">破城门或夺西翼粮仓帅旗即可获胜</div>
+        </div>
 
         <div class="picker-block">
           <div class="picker-row" id="stage-picker">
@@ -358,7 +405,7 @@
         </div>
 
         <div class="start-bottom-row">
-          <button type="button" id="btn-start" class="primary-cta secondary">经典3D攻城直战</button>
+          <button type="button" id="btn-start" class="primary-cta secondary">进入 3D 战场</button>
         </div>
       </div>
     </div>

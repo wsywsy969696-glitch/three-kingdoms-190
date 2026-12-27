@@ -50,11 +50,14 @@ export function updateEnemyAI(sim, dt) {
     }
   }
 
-  // Trigger gate sally if gate is hit or player nears fortress
-  if (!sim.gateAlerted && (sim.gateHp < sim.gateMaxHp || hero.z < -22)) {
+  // Trigger gate sally (or northern army advance in field battles)
+  if (!sim.gateAlerted && ((sim.battleTerrain === 'siege' && sim.gateHp < sim.gateMaxHp) || hero.z < -22)) {
     sim.gateAlerted = true;
-    const bossName = sim.stage?.bossKey === 'luBu' ? '吕布' : '华雄';
-    sim.emit('toast', { text: `${bossName}率城门守军迎击！`, tone: 'warn' });
+    const bossName = sim.mapBattle?.bossName || (sim.stage?.bossKey === 'luBu' ? '吕布' : '华雄');
+    sim.emit('toast', {
+      text: sim.battleTerrain === 'siege' ? `${bossName}率城门守军迎击！` : `${bossName}率北阵亲兵迎击！`,
+      tone: 'warn',
+    });
   }
 
   for (let i = 0; i < sim.units.length; i++) {

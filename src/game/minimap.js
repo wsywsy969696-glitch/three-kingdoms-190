@@ -65,9 +65,24 @@ export function createMinimap({ canvas, onJumpWorld }) {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Background terrain tone
-      ctx.fillStyle = 'rgba(34, 29, 22, 0.84)';
+      // Background terrain tone matched to active 3D battle terrain
+      const bt = sim.battleTerrain || 'siege';
+      ctx.fillStyle =
+        bt === 'desert'
+          ? 'rgba(84, 62, 34, 0.86)'
+          : bt === 'forest'
+            ? 'rgba(22, 42, 26, 0.86)'
+            : bt === 'ford'
+              ? 'rgba(22, 46, 54, 0.86)'
+              : 'rgba(34, 29, 22, 0.84)';
       ctx.fillRect(0, 0, cw, ch);
+
+      // Subtle river stripe in ford battles
+      if (bt === 'ford') {
+        const [, ryMid] = worldToPx(0, -22.5, cw, ch);
+        ctx.fillStyle = 'rgba(72, 168, 190, 0.45)';
+        ctx.fillRect(0, ryMid - 7, cw, 14);
+      }
 
       // Subtle winding ochre dirt road
       ctx.strokeStyle = 'rgba(190, 155, 104, 0.36)';
@@ -80,29 +95,31 @@ export function createMinimap({ canvas, onJumpWorld }) {
       }
       ctx.stroke();
 
-      // Fortress wall line
-      const [wx1, wy1] = worldToPx(WORLD.wallLeftX, WORLD.wallZ, cw, ch);
-      const [wx2, wy2] = worldToPx(WORLD.wallRightX, WORLD.wallZ, cw, ch);
-      ctx.strokeStyle = '#9e845c';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(wx1, wy1);
-      ctx.lineTo(wx2, wy2);
-      ctx.stroke();
+      // Fortress wall & gate marker (siege only!)
+      if (bt === 'siege') {
+        const [wx1, wy1] = worldToPx(WORLD.wallLeftX, WORLD.wallZ, cw, ch);
+        const [wx2, wy2] = worldToPx(WORLD.wallRightX, WORLD.wallZ, cw, ch);
+        ctx.strokeStyle = '#9e845c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(wx1, wy1);
+        ctx.lineTo(wx2, wy2);
+        ctx.stroke();
 
-      // Gate marker
-      const [gx, gy] = worldToPx(WORLD.gatePos.x, WORLD.gatePos.z, cw, ch);
-      if (sim.gateHp > 0) {
-        ctx.fillStyle = sim.gateHp / sim.gateMaxHp < 0.35 ? '#eb6d44' : '#e8b95a';
-        ctx.fillRect(gx - 3.5, gy - 2.5, 7, 5);
-      } else {
-        ctx.strokeStyle = 'rgba(232,185,90,0.45)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(gx - 3.5, gy - 2.5, 7, 5);
+        const [gx, gy] = worldToPx(WORLD.gatePos.x, WORLD.gatePos.z, cw, ch);
+        if (sim.gateHp > 0) {
+          ctx.fillStyle = sim.gateHp / sim.gateMaxHp < 0.35 ? '#eb6d44' : '#e8b95a';
+          ctx.fillRect(gx - 3.5, gy - 2.5, 7, 5);
+        } else {
+          ctx.strokeStyle = 'rgba(232,185,90,0.45)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(gx - 3.5, gy - 2.5, 7, 5);
+        }
       }
 
-      // Western outpost flag diamond
-      const [fx, fy] = worldToPx(WORLD.flagPos.x, WORLD.flagPos.z, cw, ch);
+      // Active flag diamond (western outpost in siege, northern camp in field battles)
+      const activeFlag = sim.getActiveFlagPos ? sim.getActiveFlagPos() : WORLD.flagPos;
+      const [fx, fy] = worldToPx(activeFlag.x, activeFlag.z, cw, ch);
       ctx.fillStyle = sim.flagContested
         ? '#f2c14e'
         : sim.flagCapture > 0.5
