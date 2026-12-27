@@ -62,7 +62,8 @@
       id="top-hud"
       data-drawcalls="0"
       data-fps="60"
-      data-quality="high"
+      data-quality="hd"
+      data-dpr="1.5"
       data-phase="title"
       data-stage="0"
       data-will="100/80"
@@ -117,7 +118,7 @@
         <div class="hud-utils">
           <button type="button" class="icon-btn gold-btn hidden" id="btn-back-map" title="返回三国大地图" aria-label="返回大地图">图</button>
           <button type="button" class="icon-btn gold-btn" id="btn-officers" title="武将五维与特技（O）" aria-label="武将列传">将</button>
-          <button type="button" class="icon-btn" id="btn-quality" title="画质切换（自/高/中/低）" aria-label="画质切换">自</button>
+          <button type="button" class="icon-btn gold-btn" id="btn-settings" title="画面与音效设置" aria-label="设置">设</button>
           <button type="button" class="icon-btn" id="btn-mute" title="开关音效" aria-label="开关音效">音</button>
           <button type="button" class="icon-btn" id="btn-reset-quick" title="重新开局" aria-label="重新开局">重</button>
         </div>
@@ -259,6 +260,8 @@
         data-officers="4"
         data-spies="0"
         data-schemes="0"
+        data-quality="hd"
+        data-dpr="1.5"
       >
         <div class="map-brand">
           <div class="crest crest-ally">刘</div>
@@ -281,6 +284,7 @@
           <button type="button" class="icon-btn gold-btn" id="btn-map-home" title="回到主城平原">主</button>
           <button type="button" class="icon-btn gold-btn" id="btn-map-overview" title="九州全景">全</button>
           <button type="button" class="icon-btn" id="btn-map-quick3d" title="直进3D战场">战</button>
+          <button type="button" class="icon-btn gold-btn" id="btn-map-settings" title="画面与音效设置">设</button>
           <button type="button" class="icon-btn" id="btn-map-mute" title="开关音效">音</button>
           <button type="button" class="icon-btn" id="btn-map-menu" title="返回主菜单">返</button>
         </div>
@@ -473,6 +477,7 @@
 
         <div class="start-bottom-row">
           <button type="button" id="btn-start" class="primary-cta secondary">进入 3D 战场</button>
+          <button type="button" id="btn-open-settings" class="primary-cta ghost-cta">⚙ 设置</button>
         </div>
       </div>
     </div>
@@ -582,6 +587,49 @@
           <button type="button" id="btn-next-stage" class="primary-cta hidden">挺进虎牢关</button>
           <button type="button" id="btn-replay" class="primary-cta secondary">再战本关</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal (画质档位 / 分辨率上限 / 战斗音效) -->
+    <div id="settings-modal" class="overlay-screen hidden" role="dialog" aria-modal="true" aria-label="画面与音效设置">
+      <div class="lacquer-card settings-card">
+        <div class="city-modal-head">
+          <div class="city-modal-title-wrap">
+            <span class="card-era">Honor Pad 10 · 2560×1600 16:10 适配</span>
+            <strong class="city-modal-title">画面与音效设置</strong>
+          </div>
+          <button type="button" class="duel-retreat" id="btn-close-settings">完成</button>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-label">画质档位</div>
+          <div class="settings-seg-row" role="group" aria-label="画质档位">
+            <button type="button" class="settings-seg-btn" data-quality-preset="smooth">流畅</button>
+            <button type="button" class="settings-seg-btn active" data-quality-preset="hd">高清</button>
+            <button type="button" class="settings-seg-btn" data-quality-preset="ultra">极致</button>
+          </div>
+          <div class="settings-hint" id="settings-quality-desc">2.5K 平板推荐 · 柔和阴影与适度泛光</div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-label">渲染像素比上限（pixelRatio）</div>
+          <div class="settings-seg-row" role="group" aria-label="pixelRatio上限">
+            <button type="button" class="settings-seg-btn" data-dpr-cap="1">1.0×</button>
+            <button type="button" class="settings-seg-btn active" data-dpr-cap="1.5">1.5× 推荐</button>
+            <button type="button" class="settings-seg-btn" data-dpr-cap="2">2.0×</button>
+          </div>
+          <div class="settings-hint">默认限制 1.5×，兼顾 2.5K 清晰度与骁龙 7 Gen 3 稳帧表现</div>
+        </div>
+
+        <div class="settings-group settings-toggle-row">
+          <div>
+            <div class="settings-label">Web Audio 战斗音效</div>
+            <div class="settings-hint">战鼓、号角、交锋、火计与谋略音效</div>
+          </div>
+          <button type="button" class="settings-toggle-btn active" id="btn-settings-sfx">已开启</button>
+        </div>
+
+        <div class="settings-perf-strip" id="settings-perf-info">视口 -- · 实际 DPR 1.50 · -- FPS · Draw Calls --</div>
       </div>
     </div>
 

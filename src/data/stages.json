@@ -1,0 +1,316 @@
+{
+  "STAGES": [
+    {
+      "id": "sishui",
+      "index": 0,
+      "name": "汜水关前哨",
+      "subtitle": "温酒斩华雄",
+      "plaque": "汜水前垒",
+      "bossKey": "huaXiong",
+      "bossChar": "华",
+      "gateMaxHp": 1650,
+      "enemyInfantry": 34,
+      "enemyArcher": 14,
+      "enemyCavalry": 12,
+      "enemyHpMult": 1,
+      "enemyAtkMult": 1,
+      "initialEnemyWill": 80
+    },
+    {
+      "id": "hulao",
+      "index": 1,
+      "name": "虎牢关攻坚",
+      "subtitle": "三英战吕布",
+      "plaque": "虎牢雄关",
+      "bossKey": "luBu",
+      "bossChar": "吕",
+      "gateMaxHp": 2200,
+      "enemyInfantry": 38,
+      "enemyArcher": 14,
+      "enemyCavalry": 14,
+      "enemyHpMult": 1.15,
+      "enemyAtkMult": 1.12,
+      "initialEnemyWill": 92
+    }
+  ],
+  "BATTLE_TERRAINS": {
+    "siege": {
+      "id": "siege",
+      "name": "攻城战",
+      "short": "攻城",
+      "badgeText": "攻城 · 破门夺旗",
+      "desc": "破城门或夺西翼粮仓帅旗即可获胜",
+      "cavSpeedMult": 1,
+      "cavAtkMult": 1,
+      "infDefMult": 1,
+      "archAtkMult": 1,
+      "archRangeMult": 1,
+      "fireMult": 1,
+      "willDrainPerSec": 0,
+      "hasGate": true,
+      "flagPos": {
+        "x": -30,
+        "z": -34
+      }
+    },
+    "plain": {
+      "id": "plain",
+      "name": "平原野战",
+      "short": "平原",
+      "badgeText": "平原 · 骑战+15%",
+      "desc": "骑兵移速+18% 攻击+15% · 夺北阵帅旗或全歼敌军",
+      "cavSpeedMult": 1.18,
+      "cavAtkMult": 1.15,
+      "infDefMult": 1,
+      "archAtkMult": 1,
+      "archRangeMult": 1,
+      "fireMult": 1,
+      "willDrainPerSec": 0,
+      "hasGate": false,
+      "flagPos": {
+        "x": 0,
+        "z": -30
+      }
+    },
+    "forest": {
+      "id": "forest",
+      "name": "密林伏击",
+      "short": "密林",
+      "badgeText": "密林 · 火攻+45%",
+      "desc": "火计火矢+45% 步弓防+18% 骑速-15% · 善用火攻伏击",
+      "cavSpeedMult": 0.85,
+      "cavAtkMult": 0.92,
+      "infDefMult": 1.18,
+      "archAtkMult": 1.12,
+      "archRangeMult": 1,
+      "fireMult": 1.45,
+      "willDrainPerSec": 0,
+      "hasGate": false,
+      "flagPos": {
+        "x": 0,
+        "z": -30
+      }
+    },
+    "ford": {
+      "id": "ford",
+      "name": "渡口水战",
+      "short": "渡口",
+      "badgeText": "渡口 · 弓射+18%",
+      "desc": "涉水减速（刘备遁走免疫）· 弓兵伤害与射程+18%",
+      "cavSpeedMult": 0.92,
+      "cavAtkMult": 0.95,
+      "infDefMult": 1.05,
+      "archAtkMult": 1.18,
+      "archRangeMult": 1.15,
+      "fireMult": 0.85,
+      "willDrainPerSec": 0,
+      "hasGate": false,
+      "flagPos": {
+        "x": 0,
+        "z": -30
+      }
+    },
+    "desert": {
+      "id": "desert",
+      "name": "戈壁骑战",
+      "short": "戈壁",
+      "badgeText": "戈壁 · 骑攻+20%",
+      "desc": "骑兵攻击+20% 弓射程-12% 风沙微耗气力",
+      "cavSpeedMult": 1.08,
+      "cavAtkMult": 1.2,
+      "infDefMult": 0.96,
+      "archAtkMult": 0.95,
+      "archRangeMult": 0.88,
+      "fireMult": 1.15,
+      "willDrainPerSec": 1.2,
+      "hasGate": false,
+      "flagPos": {
+        "x": 0,
+        "z": -30
+      }
+    }
+  },
+  "BATTLE_TERRAIN_ORDER": [
+    "siege",
+    "plain",
+    "forest",
+    "ford",
+    "desert"
+  ],
+  "WORLD": {
+    "terrainSize": 160,
+    "playHalfX": 48,
+    "playHalfZ": 54,
+    "wallZ": -42,
+    "wallLeftX": -20,
+    "wallRightX": 24,
+    "gateHalfWidth": 4.5,
+    "gatePos": {
+      "x": 0,
+      "z": -42
+    },
+    "gateHitPos": {
+      "x": 0,
+      "z": -39.6
+    },
+    "gateMaxHp": 1650,
+    "flagPos": {
+      "x": -30,
+      "z": -34
+    },
+    "flagRadius": 8.5,
+    "campPos": {
+      "x": 0,
+      "z": 42
+    },
+    "drumPos": {
+      "x": -12,
+      "z": 16
+    },
+    "drumRadius": 11.5,
+    "fireOrbs": [
+      {
+        "x": 3.5,
+        "z": -2
+      },
+      {
+        "x": 13.5,
+        "z": -12.5
+      },
+      {
+        "x": -7.5,
+        "z": -26.5
+      }
+    ]
+  },
+  "COLORS": {
+    "skyZenith": "#5b88a8",
+    "skyHorizon": "#e6cfa8",
+    "fog": "#d9c39e",
+    "allyJade": "#1f8a63",
+    "allyJadeLight": "#35ab7f",
+    "allyGold": "#e2b659",
+    "allyDark": "#164234",
+    "enemyCrimson": "#a82c2b",
+    "enemyCrimsonLight": "#c9423a",
+    "enemyDark": "#2e2524",
+    "enemyBrass": "#c98e42",
+    "skin": "#e5be9b",
+    "iron": "#5e666e",
+    "ironLight": "#8d959c",
+    "wood": "#6b472a",
+    "woodLight": "#8f643e",
+    "rammedEarth": "#b69567",
+    "rammedEarthDark": "#8c6f48",
+    "stone": "#7c786e",
+    "stoneLight": "#9b968a",
+    "roofTile": "#3b3e42",
+    "grassA": "#6d8448",
+    "grassB": "#5c733d",
+    "grassDry": "#88914f",
+    "dirt": "#be9b68",
+    "dirtDark": "#9e7d50",
+    "hillRock": "#8c816c",
+    "pineA": "#355c37",
+    "pineB": "#457042",
+    "pineC": "#2b4b2e"
+  },
+  "STRATAGEMS": {
+    "fire": {
+      "name": "火计",
+      "willCost": 22,
+      "cooldown": 9,
+      "radius": 9.2,
+      "duration": 7,
+      "dps": 22,
+      "gateDps": 42,
+      "willDrain": 14
+    },
+    "confuse": {
+      "name": "扰乱",
+      "willCost": 18,
+      "cooldown": 9.5,
+      "radius": 13,
+      "duration": 4.5,
+      "willDrain": 16
+    },
+    "discord": {
+      "name": "内讧",
+      "willCost": 24,
+      "cooldown": 12,
+      "radius": 12.5,
+      "duration": 4.8,
+      "willDrain": 14
+    },
+    "ambush": {
+      "name": "伏兵",
+      "willCost": 26,
+      "cooldown": 14,
+      "radius": 10.5,
+      "burstDmg": 72,
+      "stunDuration": 2.5,
+      "spawnCount": 4,
+      "willDrain": 15
+    }
+  },
+  "STRATEGIC_SCHEMES": {
+    "arson": {
+      "id": "arson",
+      "name": "火攻焚城",
+      "cost": 240,
+      "target": "city",
+      "requiresSpyLv": 0,
+      "color": "#d9532b",
+      "desc": "焚毁城防450~680、杀伤守军、降治安"
+    },
+    "rumor": {
+      "id": "rumor",
+      "name": "流言动摇",
+      "cost": 180,
+      "target": "city",
+      "requiresSpyLv": 0,
+      "color": "#7c5cbf",
+      "desc": "城池治安-22、守军气力-25（低治安触发民变）"
+    },
+    "discordArmy": {
+      "id": "discordArmy",
+      "name": "离间敌军",
+      "cost": 280,
+      "target": "army",
+      "requiresSpyLv": 0,
+      "color": "#c94078",
+      "desc": "使敌军混乱2旬停滞并逃兵18%、3D战减气25"
+    },
+    "lureArmy": {
+      "id": "lureArmy",
+      "name": "伪报调虎",
+      "cost": 220,
+      "target": "army",
+      "requiresSpyLv": 0,
+      "color": "#347fa8",
+      "desc": "伪造军令诱使敌军后撤2格并清空行动力"
+    },
+    "openGate": {
+      "id": "openGate",
+      "name": "内应破门",
+      "cost": 360,
+      "target": "city",
+      "requiresSpyLv": 1,
+      "color": "#c99326",
+      "desc": "需细作Lv.1+：城防直降45%，3D攻城城门耐久减半"
+    }
+  },
+  "SPY_CONFIG": {
+    "maxSpies": 4,
+    "recruitCost": 160,
+    "deployCosts": [
+      150,
+      240,
+      340
+    ],
+    "stealCost": 80,
+    "sabotageCost": 180,
+    "subvertCost": 260,
+    "counterCost": 100
+  }
+}

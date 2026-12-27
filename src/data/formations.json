@@ -1,0 +1,57 @@
+{
+  "FORMATIONS": {
+    "snake": {
+      "id": "snake",
+      "name": "长蛇阵",
+      "short": "长蛇",
+      "tag": "加速",
+      "tacticName": "火矢齐射",
+      "tacticShort": "火矢",
+      "desc": "移速 +45% · 联动火矢齐射",
+      "speedMult": 1.45,
+      "atkMult": 1,
+      "defMult": 0.85,
+      "arrowDefMult": 0.9,
+      "gateBonus": 1,
+      "color": "#3ea87b",
+      "hex": "#3ea87b"
+    },
+    "square": {
+      "id": "square",
+      "name": "方圆阵",
+      "short": "方圆",
+      "tag": "加防",
+      "tacticName": "螺旋突刺",
+      "tacticShort": "螺旋",
+      "desc": "防御 +50% · 联动螺旋眩晕",
+      "speedMult": 0.78,
+      "atkMult": 0.9,
+      "defMult": 1.5,
+      "arrowDefMult": 1.85,
+      "gateBonus": 0.9,
+      "color": "#4c88b5",
+      "hex": "#4c88b5"
+    },
+    "wedge": {
+      "id": "wedge",
+      "name": "锋矢阵",
+      "short": "锋矢",
+      "tag": "加攻",
+      "tacticName": "骑兵突击",
+      "tacticShort": "突击",
+      "desc": "攻击 +42% · 联动骑兵突击",
+      "speedMult": 1.08,
+      "atkMult": 1.42,
+      "defMult": 0.95,
+      "arrowDefMult": 1,
+      "gateBonus": 1.35,
+      "color": "#d45a3a",
+      "hex": "#d45a3a"
+    }
+  },
+  "FORMATION_ORDER": [
+    "snake",
+    "square",
+    "wedge"
+  ]
+}

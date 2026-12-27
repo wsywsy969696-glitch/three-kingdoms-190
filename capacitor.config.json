@@ -1,0 +1,13 @@
+{
+  "appId": "com.threekingdoms190.game",
+  "appName": "三国190",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#241c15",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  }
+}
