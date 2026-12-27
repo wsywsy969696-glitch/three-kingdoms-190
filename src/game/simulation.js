@@ -221,6 +221,7 @@ export function createSimulation(onEvent = () => {}) {
       }
       this.stage = STAGES[this.stageIndex];
       this.strategist = STRATEGISTS[this.strategistId];
+      this.mapBattle = opts.mapBattle || null;
 
       this.paused = false;
       this.units = [];
@@ -248,8 +249,9 @@ export function createSimulation(onEvent = () => {}) {
       this.duelWon = false;
       this.duelCamTarget = null;
 
-      this.gateHp = this.stage.gateMaxHp;
-      this.gateMaxHp = this.stage.gateMaxHp;
+      const customGate = this.mapBattle ? Math.max(1250, Math.min(2800, Math.round(this.mapBattle.enemyTroops * 0.28))) : this.stage.gateMaxHp;
+      this.gateHp = customGate;
+      this.gateMaxHp = customGate;
       this.gateStageWarned = 0;
       this.smokeTimer = 0;
       this.flagCapture = 0;

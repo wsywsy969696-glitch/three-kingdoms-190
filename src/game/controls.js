@@ -12,7 +12,7 @@ const FOCUS_MODES = [
   { id: 'gate', label: '焦点：城门' },
 ];
 
-export function createControls({ canvas, camera, joystickZone, joystickRing, joystickKnob, onFocusChange, onAction }) {
+export function createControls({ canvas, camera, joystickZone, joystickRing, joystickKnob, isActive = () => true, onFocusChange, onAction }) {
   let yaw = 0.22;
   let pitch = 0.66;
   let distance = 36;
@@ -120,6 +120,7 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (!isActive()) return;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -132,6 +133,7 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (!isActive()) return;
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
     e.preventDefault();
@@ -167,6 +169,10 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
   });
 
   const endCanvasPtr = (e) => {
+    if (!isActive()) {
+      pointers.delete(e.pointerId);
+      return;
+    }
     pointers.delete(e.pointerId);
     lastPinchDist = 0;
   };
@@ -176,6 +182,7 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (!isActive()) return;
       e.preventDefault();
       targetDist = clamp(targetDist + e.deltaY * 0.025, 18, 66);
     },
@@ -184,6 +191,7 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
 
   // Desktop keyboard fallback
   window.addEventListener('keydown', (e) => {
+    if (!isActive()) return;
     const code = e.code;
     keys.add(code);
     if (code === 'Digit1') onAction('formation', 'snake');

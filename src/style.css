@@ -991,3 +991,303 @@ body::after {
   .skill-row { gap: 7px; }
   .officer-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Grand Map Start Card Polish ---------- */
+.grand-cta {
+  width: 100%;
+  background: linear-gradient(180deg, #cf4a2c, #8c2618);
+  border: 2px solid #f7d57b;
+  font-size: 16px;
+  padding: 10px 18px;
+  box-shadow: 0 6px 20px rgba(204, 72, 42, 0.42);
+}
+
+.start-divider {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+  font-size: 10px;
+  color: var(--parchment-dim);
+}
+.start-divider::before,
+.start-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(236, 200, 113, 0.25);
+}
+
+.start-bottom-row { display: flex; justify-content: center; width: 100%; }
+
+/* ---------- San11 China Grand Map UI ---------- */
+#map-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+#map-city-labels,
+#map-float-texts {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#map-city-labels { z-index: 11; }
+#map-float-texts { z-index: 14; }
+
+.map-city-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: translate(-9999px, -9999px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 2px;
+  border-radius: 10px;
+  background: rgba(24, 19, 14, 0.82);
+  border: 1px solid rgba(236, 200, 113, 0.45);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.map-city-tag.selected {
+  border-color: #ffe280;
+  box-shadow: 0 0 10px rgba(255, 218, 108, 0.72);
+}
+
+.map-city-tag.capital {
+  border-color: #f3c864;
+  background: rgba(34, 24, 16, 0.9);
+}
+
+.map-city-tag .fac-badge {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Noto Serif SC', serif;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff8e6;
+  border: 1px solid rgba(255, 240, 195, 0.65);
+  flex-shrink: 0;
+}
+
+.map-city-tag .c-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--parchment);
+  line-height: 1.1;
+}
+
+.map-city-tag .c-troops {
+  font-size: 9px;
+  color: #f0cf7b;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-army-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: translate(-9999px, -9999px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(18, 66, 48, 0.92);
+  border: 1.2px solid #7ff2be;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fff9e6;
+  white-space: nowrap;
+  will-change: transform;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.map-army-tag.enemy {
+  background: rgba(112, 26, 22, 0.92);
+  border-color: #ff9a73;
+}
+
+#map-top-hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(6px + var(--safe-top)) calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left));
+  background: linear-gradient(180deg, rgba(22, 16, 12, 0.78) 0%, rgba(22, 16, 12, 0.16) 80%, rgba(22, 16, 12, 0) 100%);
+  pointer-events: none;
+}
+
+.map-brand { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.map-date-wrap { display: flex; flex-direction: column; line-height: 1.1; }
+.map-date-wrap strong { font-family: 'Noto Serif SC', serif; font-size: 12px; color: #fff5dc; white-space: nowrap; }
+.map-date-wrap span { font-size: 9.5px; color: var(--gold); white-space: nowrap; }
+
+.map-res-row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+.res-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(24, 18, 13, 0.78);
+  border: 1px solid rgba(236, 200, 113, 0.34);
+  color: var(--parchment-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.res-pill strong { color: #ffe28c; margin-left: 2px; }
+
+#map-chronicle {
+  position: fixed;
+  top: calc(44px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  max-width: min(460px, 72vw);
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: rgba(26, 19, 14, 0.8);
+  border: 1px solid rgba(236, 200, 113, 0.32);
+  font-size: 10.5px;
+  color: #f3e4be;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+#china-minimap-wrap {
+  position: fixed;
+  top: calc(48px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+  z-index: 15;
+  width: 104px;
+  height: 80px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1.5px solid rgba(236, 200, 113, 0.62);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+  pointer-events: auto;
+}
+
+#china-minimap { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+
+#map-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 16;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left));
+  pointer-events: none;
+}
+
+#map-info-card {
+  pointer-events: auto;
+  min-width: 240px;
+  max-width: min(470px, calc(100vw - 134px));
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(36, 28, 20, 0.92), rgba(22, 16, 12, 0.95));
+  border: 1.5px solid rgba(236, 200, 113, 0.56);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.map-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.map-fac-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--jade); border: 1px solid #ffe49c; flex-shrink: 0; }
+.map-card-head strong { font-family: 'Noto Serif SC', serif; font-size: 13.5px; color: #fff6dc; }
+.map-card-sub { font-size: 10px; color: var(--gold); }
+.map-card-stats { font-size: 10.5px; color: var(--parchment-dim); font-variant-numeric: tabular-nums; }
+.map-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+
+.map-act-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff6dc;
+  background: linear-gradient(180deg, #326c8c, #1d4259);
+  border: 1px solid rgba(236, 200, 113, 0.58);
+}
+.map-act-btn.primary { background: linear-gradient(180deg, #279c70, #166144); border-color: #f3ce74; }
+.map-act-btn.danger { background: linear-gradient(180deg, #cc462b, #822212); border-color: #ffde86; }
+.map-act-btn:active { transform: scale(0.94); }
+
+.end-turn-cta {
+  pointer-events: auto;
+  flex-shrink: 0;
+  padding: 10px 18px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #d89f3a, #946218);
+  border: 2px solid #fff0b8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.end-turn-cta strong { font-family: 'Noto Serif SC', serif; font-size: 14.5px; color: #fffaf0; }
+.end-turn-cta span { font-size: 9px; color: #fff1cc; opacity: 0.9; }
+.end-turn-cta:active { transform: scale(0.94); }
+
+.map-float-pop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 900;
+  font-size: 13px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.dispatch-card { width: min(440px, 94vw); }
+.dispatch-slider { width: 88%; accent-color: #ecc871; }
+
+@media (max-height: 440px) and (orientation: landscape) {
+  #china-minimap-wrap { width: 90px; height: 68px; top: calc(44px + var(--safe-top)); }
+  #map-chronicle { font-size: 10px; top: calc(40px + var(--safe-top)); }
+  #map-info-card { padding: 6px 10px; }
+  .end-turn-cta { padding: 8px 14px; }
+}
+
+@media (orientation: portrait) and (max-width: 560px) {
+  #map-top-hud { flex-wrap: wrap; gap: 4px; padding: calc(5px + var(--safe-top)) 6px 5px; }
+  .map-res-row { order: 3; width: 100%; justify-content: space-between; }
+  .res-pill { flex: 1; text-align: center; font-size: 9.5px; padding: 2px 4px; }
+  #map-chronicle { top: calc(68px + var(--safe-top)); max-width: 92vw; font-size: 9.5px; }
+  #china-minimap-wrap { top: calc(92px + var(--safe-top)); width: 86px; height: 66px; left: 8px; }
+  #map-bottom-bar { flex-direction: column; align-items: stretch; gap: 6px; padding: 0 8px calc(10px + var(--safe-bottom)); }
+  #map-info-card { max-width: 100%; min-width: 0; padding: 7px 10px; }
+  .end-turn-cta { align-self: flex-end; padding: 8px 16px; }
+}
+

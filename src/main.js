@@ -20,9 +20,17 @@ import { createControls } from './game/controls.js';
 import { createMinimap } from './game/minimap.js';
 import { createPostPipeline } from './game/postprocessing.js';
 
-// ---------- DOM References ----------
+import { FACTIONS, TERRAIN_META } from './game/world/chinaData.js';
+import { hexDistance, hexKey, hexToWorld } from './game/world/hexMath.js';
+import { createWorldSimulation, formatTurnDate } from './game/world/worldSimulation.js';
+import { createWorldRenderer } from './game/world/worldRenderer.js';
+import { createWorldControls } from './game/world/worldControls.js';
+import { createChinaMinimap } from './game/world/chinaMinimap.js';
+
+// ---------- DOM References (Battle) ----------
 const canvas = document.getElementById('game-canvas');
 const topHud = document.getElementById('top-hud');
+const worldLabelsEl = document.getElementById('world-labels');
 const minimapWrap = document.getElementById('minimap-wrap');
 const minimapCanvas = document.getElementById('tactical-minimap');
 const floatTextsContainer = document.getElementById('float-texts');
@@ -55,15 +63,18 @@ const formationBadgeText = document.getElementById('formation-badge-text');
 const gatePctEl = document.getElementById('gate-pct');
 const flagPctEl = document.getElementById('flag-pct');
 
+const btnBackMap = document.getElementById('btn-back-map');
 const btnOfficers = document.getElementById('btn-officers');
 const btnCloseOfficers = document.getElementById('btn-close-officers');
 const officerGrid = document.getElementById('officer-grid');
 const btnQuality = document.getElementById('btn-quality');
 const btnMute = document.getElementById('btn-mute');
 const btnResetQuick = document.getElementById('btn-reset-quick');
+const btnEnterMap = document.getElementById('btn-enter-map');
 const btnStart = document.getElementById('btn-start');
 const btnReplay = document.getElementById('btn-replay');
 const btnNextStage = document.getElementById('btn-next-stage');
+const btnResultBackMap = document.getElementById('btn-result-back-map');
 const btnDismissRotate = document.getElementById('btn-dismiss-rotate');
 const btnCameraFocus = document.getElementById('btn-camera-focus');
 const focusLabel = document.getElementById('focus-label');
@@ -154,7 +165,50 @@ const statAlly = document.getElementById('stat-ally');
 const statKills = document.getElementById('stat-kills');
 const statSan11 = document.getElementById('stat-san11');
 
-// ---------- Haptics ----------
+// ---------- DOM References (Grand Map) ----------
+const mapUi = document.getElementById('map-ui');
+const mapTopHud = document.getElementById('map-top-hud');
+const mapCityLabelsEl = document.getElementById('map-city-labels');
+const mapFloatTextsEl = document.getElementById('map-float-texts');
+const mapDateEl = document.getElementById('map-date');
+const mapCitiesEl = document.getElementById('map-cities');
+const mapGoldEl = document.getElementById('map-gold');
+const mapFoodEl = document.getElementById('map-food');
+const mapTroopsEl = document.getElementById('map-troops');
+const mapChronicleEl = document.getElementById('map-chronicle');
+const chinaMinimapCanvas = document.getElementById('china-minimap');
+const mapCardDot = document.getElementById('map-card-dot');
+const mapCardTitle = document.getElementById('map-card-title');
+const mapCardSub = document.getElementById('map-card-sub');
+const mapCardStats = document.getElementById('map-card-stats');
+const mapCardActions = document.getElementById('map-card-actions');
+
+const btnMapHome = document.getElementById('btn-map-home');
+const btnMapOverview = document.getElementById('btn-map-overview');
+const btnMapQuick3d = document.getElementById('btn-map-quick3d');
+const btnMapMute = document.getElementById('btn-map-mute');
+const btnMapMenu = document.getElementById('btn-map-menu');
+const btnEndTurn = document.getElementById('btn-end-turn');
+
+const mapDispatchModal = document.getElementById('map-dispatch-modal');
+const dispatchTitleEl = document.getElementById('dispatch-title');
+const dispatchOfficersEl = document.getElementById('dispatch-officers');
+const dispatchTypeBtns = Array.from(document.querySelectorAll('#dispatch-types .pick-chip'));
+const dispatchTroopsRange = document.getElementById('dispatch-troops-range');
+const dispatchTroopsVal = document.getElementById('dispatch-troops-val');
+const btnCloseDispatch = document.getElementById('btn-close-dispatch');
+const btnConfirmDispatch = document.getElementById('btn-confirm-dispatch');
+
+const mapVictoryModal = document.getElementById('map-victory-modal');
+const mapVictoryReason = document.getElementById('map-victory-reason');
+const btnMapContinue = document.getElementById('btn-map-continue');
+const btnMapRestart = document.getElementById('btn-map-restart');
+
+// ---------- App Mode ----------
+let appMode = 'title'; // 'title' | 'map' | 'battle'
+let activeMapBattleCtx = null;
+let launchedFromMap = false;
+
 function haptic(pattern) {
   try {
     navigator.vibrate?.(pattern);
@@ -163,7 +217,7 @@ function haptic(pattern) {
   }
 }
 
-// ---------- Renderer & Scene ----------
+// ---------- Renderer & Tactical 3D Battle Scene ----------
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -175,9 +229,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 
+const sharedEnvMap = createWarmSkyEnvMap(renderer);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xdfd0b2);
-scene.environment = createWarmSkyEnvMap(renderer);
+scene.environment = sharedEnvMap;
 scene.environmentIntensity = 0.85;
 
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.8, 220);
@@ -264,7 +319,7 @@ function applyQualityTier(tier) {
   topHud.setAttribute('data-quality', `${QUALITY_MODES[qualityModeIdx]}:${activeTier}`);
 }
 
-// ---------- Floating Combat Text Pool ----------
+// ---------- Floating Combat Text Pool (Battle) ----------
 const FLOAT_POOL_SIZE = 12;
 const floatNodes = [];
 const activeFloats = [];
@@ -326,51 +381,54 @@ function formatClock(sec) {
   return `${mm}:${ss}`;
 }
 
-function computeRank(sim) {
-  if (sim.victoryType === 'defeat') return 'B';
+function computeRank(simObj) {
+  if (simObj.victoryType === 'defeat') return 'B';
   let score = 0;
-  const allyRatio = sim.allyAliveCount / Math.max(1, sim.allyStartCount);
+  const allyRatio = simObj.allyAliveCount / Math.max(1, simObj.allyStartCount);
   if (allyRatio >= 0.65) score += 2;
   else if (allyRatio >= 0.45) score += 1;
-  if (sim.elapsed <= 95) score += 2;
-  else if (sim.elapsed <= 150) score += 1;
-  if (sim.duelWon) score += 2;
-  if (sim.stratagemCount + sim.fireChainCount >= 2) score += 1;
+  if (simObj.elapsed <= 95) score += 2;
+  else if (simObj.elapsed <= 150) score += 1;
+  if (simObj.duelWon) score += 2;
+  if (simObj.stratagemCount + simObj.fireChainCount >= 2) score += 1;
   return score >= 5 ? 'S' : score >= 3 ? 'A' : 'B';
 }
 
-function showSettlement(sim) {
+function showSettlement(simObj) {
   touchControls.classList.add('hidden');
   minimapWrap.classList.add('hidden');
   overlayDuel.classList.add('hidden');
   overlayOfficers.classList.add('hidden');
   overlayResult.classList.remove('hidden');
 
-  const rank = computeRank(sim);
-  resultRankEl.textContent = rank;
+  resultRankEl.textContent = computeRank(simObj);
 
-  if (sim.victoryType === 'gate') {
-    resultEra.textContent = `${sim.stage.name} · 破关大捷`;
+  const labelName = activeMapBattleCtx ? activeMapBattleCtx.cityName : simObj.stage.name;
+  if (simObj.victoryType === 'gate') {
+    resultEra.textContent = `${labelName} · 破关大捷`;
     resultTitle.textContent = '大胜 · 攻破城门';
-  } else if (sim.victoryType === 'flag') {
-    resultEra.textContent = `${sim.stage.name} · 断粮夺旗`;
+  } else if (simObj.victoryType === 'flag') {
+    resultEra.textContent = `${labelName} · 断粮夺旗`;
     resultTitle.textContent = '大胜 · 夺旗立功';
   } else {
     resultEra.textContent = '胜败兵家常事';
     resultTitle.textContent = '暂退 · 重整旗鼓';
   }
 
-  const canAdvance = sim.victoryType !== 'defeat' && sim.stageIndex < STAGES.length - 1;
+  const fromMap = !!activeMapBattleCtx;
+  const canAdvance = !fromMap && simObj.victoryType !== 'defeat' && simObj.stageIndex < STAGES.length - 1;
+  btnResultBackMap.classList.toggle('hidden', !fromMap);
+  btnResultBackMap.textContent = simObj.victoryType === 'defeat' ? '撤回沙盘' : '凯旋回沙盘';
   btnNextStage.classList.toggle('hidden', !canAdvance);
-  btnReplay.classList.toggle('secondary', canAdvance);
+  btnReplay.classList.toggle('secondary', fromMap || canAdvance);
 
-  statTime.textContent = formatClock(sim.elapsed);
-  statAlly.textContent = `${sim.allyAliveCount} / ${sim.allyStartCount}`;
-  statKills.textContent = `${sim.enemyStartCount - sim.enemyAliveCount} / ${sim.critCount}暴`;
-  statSan11.textContent = `${sim.stratagemCount}次 / ${sim.duelWon ? '单挑胜' : sim.duelDone ? '已交锋' : '未战'}`;
+  statTime.textContent = formatClock(simObj.elapsed);
+  statAlly.textContent = `${simObj.allyAliveCount} / ${simObj.allyStartCount}`;
+  statKills.textContent = `${simObj.enemyStartCount - simObj.enemyAliveCount} / ${simObj.critCount}暴`;
+  statSan11.textContent = `${simObj.stratagemCount}次 / ${simObj.duelWon ? '单挑胜' : simObj.duelDone ? '已交锋' : '未战'}`;
 }
 
-// ---------- Simulation & Audio Wiring ----------
+// ---------- Tactical 3D Battle Simulation ----------
 const sim = createSimulation((type, payload) => {
   switch (type) {
     case 'start':
@@ -461,20 +519,528 @@ const sim = createSimulation((type, payload) => {
 
 applyQualityTier('high');
 
-// ---------- Controls & Interactive Minimap ----------
+// ---------- San11 3D China Grand Map Systems ----------
+const worldSim = createWorldSimulation((type, payload) => {
+  if (type === 'chronicle') {
+    mapChronicleEl.textContent = payload.text;
+  } else if (type === 'toast') {
+    showToast(payload.text, payload.tone);
+  } else if (type === 'march' || type === 'drum') {
+    audio.playDrum();
+  } else if (type === 'rally') {
+    audio.playRally();
+  } else if (type === 'clash') {
+    audio.playClash();
+  } else if (type === 'gateHit') {
+    audio.playGateHit();
+  } else if (type === 'victoryChime') {
+    audio.playVictory();
+  } else if (type === 'cityEngagePrompt') {
+    showToast(`大军已抵【${payload.settlement.name}】城下，请选择「亲率3D攻城」或「沙盘强攻」！`, 'warn');
+  } else if (type === 'campaignVictory') {
+    audio.playVictory();
+    mapVictoryReason.textContent = payload.reason;
+    mapVictoryModal.classList.remove('hidden');
+  } else if (type === 'stateChange') {
+    syncMapUI(true);
+  }
+});
+
+const worldRenderer = createWorldRenderer(worldSim, sharedEnvMap);
+
+const worldControls = createWorldControls({
+  canvas,
+  camera: worldRenderer.camera,
+  isActive: () => appMode === 'map' && mapDispatchModal.classList.contains('hidden') && mapVictoryModal.classList.contains('hidden'),
+  onTapNDC: (ndcX, ndcY) => {
+    audio.unlock();
+    const hit = worldRenderer.pickHexFromNDC(ndcX, ndcY);
+    if (hit) {
+      haptic(10);
+      worldSim.selectHex(hit.col, hit.row);
+      syncMapUI(true);
+    }
+  },
+  onEndTurnKey: () => {
+    if (appMode === 'map') {
+      audio.unlock();
+      worldSim.endTurn();
+      syncMapUI(true);
+    }
+  },
+});
+
+const chinaMinimap = createChinaMinimap({
+  canvas: chinaMinimapCanvas,
+  onJumpWorld: (wx, wz) => {
+    audio.unlock();
+    worldControls.panTo(wx, wz);
+  },
+});
+
+// Create DOM label pool for all 45 settlements + floating army labels
+const cityTagNodes = worldSim.settlements.map((s) => {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = `map-city-tag${s.size === 'capital' ? ' capital' : ''}`;
+  const badge = document.createElement('span');
+  badge.className = 'fac-badge';
+  const name = document.createElement('span');
+  name.className = 'c-name';
+  name.textContent = s.name;
+  const troops = document.createElement('span');
+  troops.className = 'c-troops';
+  el.append(badge, name, troops);
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.unlock();
+    if (appMode !== 'map') return;
+    worldSim.selectHex(s.col, s.row);
+    syncMapUI(true);
+  });
+  mapCityLabelsEl.appendChild(el);
+  return { settlement: s, el, badge, troops };
+});
+
+const armyTagPool = [];
+for (let i = 0; i < 24; i++) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'map-army-tag';
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const aid = Number(el.dataset.armyId);
+    const army = worldSim.getArmy(aid);
+    if (army && appMode === 'map') {
+      worldSim.selectHex(army.col, army.row);
+      syncMapUI(true);
+    }
+  });
+  mapCityLabelsEl.appendChild(el);
+  armyTagPool.push(el);
+}
+
+const mapFloatPool = [];
+for (let i = 0; i < 10; i++) {
+  const el = document.createElement('div');
+  el.className = 'map-float-pop';
+  mapFloatTextsEl.appendChild(el);
+  mapFloatPool.push(el);
+}
+
+// ---------- Mode Switching ----------
+function enterMapMode() {
+  audio.unlock();
+  clearTimeout(duelCloseTimer);
+  activeDuel = null;
+  sim.paused = false;
+  appMode = 'map';
+
+  overlayStart.classList.add('hidden');
+  overlayResult.classList.add('hidden');
+  overlayDuel.classList.add('hidden');
+  overlayOfficers.classList.add('hidden');
+  topHud.classList.add('hidden');
+  worldLabelsEl.classList.add('hidden');
+  floatTextsContainer.classList.add('hidden');
+  touchControls.classList.add('hidden');
+  minimapWrap.classList.add('hidden');
+  cutinEl.classList.remove('show');
+  rotateHint.classList.add('hidden');
+
+  mapUi.classList.remove('hidden');
+  handleResize();
+  syncMapUI(true);
+  chinaMinimap.draw(worldSim, worldControls.getFocusWorld(), true);
+}
+
+function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false) {
+  audio.unlock();
+  clearTimeout(duelCloseTimer);
+  activeDuel = null;
+  activeMapBattleCtx = mapBattleCtx;
+  launchedFromMap = !!(fromMap || mapBattleCtx);
+  if (typeof stageIdx === 'number') selectedStageIdx = stageIdx;
+  appMode = 'battle';
+
+  mapUi.classList.add('hidden');
+  mapDispatchModal.classList.add('hidden');
+  mapVictoryModal.classList.add('hidden');
+  overlayStart.classList.add('hidden');
+  overlayResult.classList.add('hidden');
+  overlayDuel.classList.add('hidden');
+  overlayOfficers.classList.add('hidden');
+
+  topHud.classList.remove('hidden');
+  worldLabelsEl.classList.remove('hidden');
+  floatTextsContainer.classList.remove('hidden');
+  touchControls.classList.remove('hidden');
+  minimapWrap.classList.remove('hidden');
+  rotateHint.classList.remove('hidden');
+  btnBackMap.classList.toggle('hidden', !launchedFromMap);
+
+  clearFloatTexts();
+  fortress.reset();
+  sim.reset(true, { stageIndex: selectedStageIdx, strategistId: selectedStratId, mapBattle: mapBattleCtx });
+  syncStageIdentity();
+  if (mapBattleCtx) {
+    fortress.setCustomPlaque(mapBattleCtx.plaque);
+    enemyCrestEl.textContent = mapBattleCtx.bossChar;
+    worldTags.enemyHero.name.textContent = mapBattleCtx.bossName;
+  }
+
+  autoCheckTimer = 0;
+  handleResize();
+  controls.resetCamera();
+  updateFormationUI(sim.formation);
+  syncBrotherButtons();
+  syncHUD(true);
+  minimap.draw(sim, controls.getFocusWorldPos(), true);
+}
+
+function returnFromBattleToMap(applyOutcome = false) {
+  if (applyOutcome && activeMapBattleCtx) {
+    const victory = sim.victoryType === 'gate' || sim.victoryType === 'flag';
+    const ratio = sim.allyAliveCount / Math.max(1, sim.allyStartCount);
+    worldSim.apply3DBattleResult(activeMapBattleCtx, victory, ratio);
+  }
+  activeMapBattleCtx = null;
+  launchedFromMap = false;
+  enterMapMode();
+}
+
+// ---------- Dispatch Army Modal ----------
+let dispatchCityId = null;
+let dispatchOfficerKey = 'guanYu';
+let dispatchUnitType = 'Cavalry';
+
+function openDispatchModal(city) {
+  dispatchCityId = city.id;
+  dispatchTitleEl.textContent = `出征编队 · ${city.name}（可用 ${Math.max(0, city.troops - 500)}）`;
+  const avail = worldSim.getAvailableOfficers();
+  dispatchOfficersEl.innerHTML = '';
+  const list = avail.length > 0 ? avail : [{ key: null, name: '义军偏将', war: 70 }];
+  dispatchOfficerKey = list[0].key;
+
+  list.forEach((o, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pick-chip${i === 0 ? ' active' : ''}`;
+    btn.textContent = `${o.name}(武${o.war})`;
+    btn.addEventListener('click', () => {
+      dispatchOfficerKey = o.key;
+      Array.from(dispatchOfficersEl.children).forEach((c) => c.classList.toggle('active', c === btn));
+    });
+    dispatchOfficersEl.appendChild(btn);
+  });
+
+  const maxSend = Math.max(1000, Math.min(8000, Math.floor((city.troops - 500) / 500) * 500));
+  dispatchTroopsRange.max = String(maxSend);
+  const defSend = Math.min(3500, maxSend);
+  dispatchTroopsRange.value = String(defSend);
+  dispatchTroopsVal.textContent = String(defSend);
+  mapDispatchModal.classList.remove('hidden');
+}
+
+dispatchTypeBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    dispatchUnitType = btn.dataset.utype || 'Cavalry';
+    dispatchTypeBtns.forEach((b) => b.classList.toggle('active', b === btn));
+  });
+});
+dispatchTroopsRange.addEventListener('input', () => {
+  dispatchTroopsVal.textContent = dispatchTroopsRange.value;
+});
+btnCloseDispatch.addEventListener('click', () => mapDispatchModal.classList.add('hidden'));
+btnConfirmDispatch.addEventListener('click', () => {
+  if (!dispatchCityId) return;
+  const troops = Number(dispatchTroopsRange.value) || 3000;
+  const res = worldSim.dispatchArmy(dispatchCityId, {
+    officerKey: dispatchOfficerKey,
+    unitType: dispatchUnitType,
+    troops,
+  });
+  mapDispatchModal.classList.add('hidden');
+  if (res) {
+    const wp = hexToWorld(res.col, res.row);
+    worldControls.panTo(wp.x, wp.z, 38);
+  }
+  syncMapUI(true);
+});
+
+// ---------- Grand Map UI Sync ----------
+function addActionBtn(label, cls, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `map-act-btn${cls ? ' ' + cls : ''}`;
+  b.textContent = label;
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.unlock();
+    onClick();
+  });
+  mapCardActions.appendChild(b);
+}
+
+let mapTelemetryAt = 0;
+let lastMapUiKey = '';
+function syncMapUI(force = false) {
+  const totals = worldSim.getPlayerTotals();
+  const selArmy = worldSim.getArmy(worldSim.selectedArmyId);
+  const selCity = worldSim.getSettlement(worldSim.selectedCityId);
+  const pending = worldSim.pendingEngage;
+
+  const uiKey = [
+    worldSim.turn,
+    totals.cities,
+    totals.gold,
+    totals.food,
+    totals.troops,
+    selArmy ? `A${selArmy.id}:${selArmy.col},${selArmy.row}:${selArmy.troops}:${selArmy.mp.toFixed(1)}` : '',
+    selCity ? `C${selCity.id}:${selCity.faction}:${selCity.troops}:${selCity.defense}:${selCity.commerce}` : '',
+    pending ? `P${pending.armyId}-${pending.cityId}` : '',
+    worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
+  ].join('|');
+
+  if (force || uiKey !== lastMapUiKey) {
+    lastMapUiKey = uiKey;
+    mapDateEl.textContent = formatTurnDate(worldSim.turn);
+    mapCitiesEl.textContent = `${totals.cities}/${totals.totalCities}`;
+    mapGoldEl.textContent = String(totals.gold);
+    mapFoodEl.textContent = String(totals.food);
+    mapTroopsEl.textContent = String(totals.troops);
+
+    mapCardActions.innerHTML = '';
+
+    if (pending) {
+      const pa = worldSim.getArmy(pending.armyId);
+      const pc = worldSim.getSettlement(pending.cityId);
+      if (pa && pc) {
+        mapCardDot.style.background = worldSim.getFaction(pc.faction).color;
+        mapCardTitle.textContent = `兵临城下 · ${pc.name}`;
+        mapCardSub.textContent = `${worldSim.getFaction(pc.faction).name} · 守将 ${pc.bossName}`;
+        mapCardStats.textContent = `我军 ${pa.troops} vs 守军 ${pc.troops} · 城防 ${pc.defense}`;
+        addActionBtn('亲率3D攻城', 'danger', () => {
+          const ctx = worldSim.build3DBattleContext(pa.id, pc.id);
+          if (ctx) enterBattleMode(ctx.stageIndex, ctx, true);
+        });
+        addActionBtn('沙盘强攻', 'primary', () => {
+          worldSim.sandboxAttackCity(pa.id, pc.id);
+          syncMapUI(true);
+        });
+      }
+    } else if (selArmy) {
+      const fac = worldSim.getFaction(selArmy.faction);
+      const uName = selArmy.unitType === 'Cavalry' ? '骑兵' : selArmy.unitType === 'Archer' ? '弓兵' : '枪兵';
+      mapCardDot.style.background = fac.color;
+      mapCardTitle.textContent = `${selArmy.officerName}军 · ${uName}`;
+      mapCardSub.textContent = `${fac.name} (${selArmy.col},${selArmy.row})`;
+      mapCardStats.textContent = `兵 ${selArmy.troops} · 气 ${selArmy.will} · 行动力 ${selArmy.mp.toFixed(1)}/${selArmy.maxMp.toFixed(1)}`;
+      if (selArmy.faction === 'liuBei') {
+        addActionBtn('驻扎回气', '', () => worldSim.restArmy(selArmy.id));
+        const adjEnemyCity = worldSim.settlements.find(
+          (c) => c.faction !== 'liuBei' && c.faction !== 'neutral' && hexDistance(selArmy, c) === 1,
+        );
+        if (adjEnemyCity) {
+          addActionBtn(`攻打${adjEnemyCity.name}`, 'danger', () => {
+            worldSim.pendingEngage = { armyId: selArmy.id, cityId: adjEnemyCity.id };
+            syncMapUI(true);
+          });
+        }
+      }
+    } else if (selCity) {
+      const fac = worldSim.getFaction(selCity.faction);
+      mapCardDot.style.background = fac.color;
+      mapCardTitle.textContent = `${selCity.name}（${selCity.province}）`;
+      mapCardSub.textContent = `${fac.name} · 守将 ${selCity.bossName}`;
+      mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 商 ${selCity.commerce} / 农 ${selCity.farm}`;
+      if (selCity.faction === 'liuBei') {
+        addActionBtn('出征', 'primary', () => openDispatchModal(selCity));
+        addActionBtn('征兵(350金)', '', () => worldSim.recruitCity(selCity.id));
+        addActionBtn('开发(300金)', '', () => worldSim.developCity(selCity.id));
+        addActionBtn('治军(150金)', '', () => worldSim.drillCity(selCity.id));
+      } else if (selCity.faction !== 'neutral') {
+        const adjAlly = worldSim.armies.find((a) => a.faction === 'liuBei' && a.troops > 0 && hexDistance(a, selCity) === 1);
+        if (adjAlly) {
+          addActionBtn('亲率3D攻城', 'danger', () => {
+            const ctx = worldSim.build3DBattleContext(adjAlly.id, selCity.id);
+            if (ctx) enterBattleMode(ctx.stageIndex, ctx, true);
+          });
+          addActionBtn('沙盘强攻', 'primary', () => {
+            worldSim.sandboxAttackCity(adjAlly.id, selCity.id);
+            syncMapUI(true);
+          });
+        } else {
+          addActionBtn('演武攻打此城', 'danger', () => {
+            const fakeArmy = worldSim.armies.find((a) => a.faction === 'liuBei') || { id: -1, troops: 6000 };
+            const ctx = {
+              cityId: selCity.id,
+              cityName: selCity.name,
+              plaque: selCity.size === 'pass' ? selCity.name : `${selCity.name}雄关`,
+              bossKey: selCity.id === 'luoyang' || selCity.bossKey === 'luBu' ? 'luBu' : 'huaXiong',
+              bossName: selCity.bossName,
+              bossChar: fac.char,
+              factionName: fac.name,
+              allyArmyId: fakeArmy.id,
+              allyTroops: fakeArmy.troops,
+              enemyTroops: selCity.troops,
+              stageIndex: selCity.id === 'luoyang' ? 1 : 0,
+            };
+            enterBattleMode(ctx.stageIndex, ctx, true);
+          });
+        }
+      }
+    } else if (worldSim.selectedHex) {
+      const cell = worldSim.grid.cellMap.get(hexKey(worldSim.selectedHex.col, worldSim.selectedHex.row));
+      const meta = TERRAIN_META[cell?.terrain] || TERRAIN_META.plain;
+      mapCardDot.style.background = '#c9b182';
+      mapCardTitle.textContent = `${meta.name}`;
+      mapCardSub.textContent = `坐标 (${worldSim.selectedHex.col},${worldSim.selectedHex.row})`;
+      mapCardStats.textContent = cell?.passable ? `移动消耗 ${meta.cost} · 防御加成 +${Math.round(meta.defBonus * 100)}%` : '险峻不可通行';
+    }
+  }
+
+  const now = performance.now();
+  if (force || now - mapTelemetryAt > 400) {
+    mapTelemetryAt = now;
+    mapTopHud.setAttribute('data-drawcalls', String(renderer.info.render.calls));
+    mapTopHud.setAttribute('data-turn', String(worldSim.turn));
+    mapTopHud.setAttribute('data-cities', String(totals.cities));
+    mapTopHud.setAttribute('data-armies', String(worldSim.armies.length));
+    mapTopHud.setAttribute(
+      'data-selected-hex',
+      worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
+    );
+  }
+}
+
+const mapProj = new THREE.Vector3();
+function updateMapLabels() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const camDist = worldControls.getFocusWorld().dist;
+  const showTroops = camDist < 68;
+  const placed = [];
+
+  // Prioritize capitals, player cities, selected city, then others
+  const sorted = [...cityTagNodes].sort((a, b) => {
+    const score = (n) =>
+      (worldSim.selectedCityId === n.settlement.id ? 100 : 0) +
+      (n.settlement.faction === 'liuBei' ? 60 : 0) +
+      (n.settlement.size === 'capital' ? 40 : n.settlement.size === 'pass' ? 30 : 10);
+    return score(b) - score(a);
+  });
+
+  for (const node of sorted) {
+    const s = node.settlement;
+    const wp = hexToWorld(s.col, s.row);
+    const cell = worldSim.grid.cellMap.get(hexKey(s.col, s.row));
+    const y = (cell?.elev ?? 0.55) + (s.size === 'capital' ? 4.2 : 3.3);
+    mapProj.set(wp.x, y, wp.z).project(worldRenderer.camera);
+    if (mapProj.z < -1 || mapProj.z > 1) {
+      node.el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    const sx = (mapProj.x * 0.5 + 0.5) * w;
+    const sy = (-mapProj.y * 0.5 + 0.5) * h;
+    if (sx < 18 || sx > w - 18 || sy < 72 || sy > h - 98) {
+      node.el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+
+    // Simple screen-space de-overlap so zoomed-out labels stay readable
+    const minDx = showTroops ? 58 : 42;
+    const minDy = 18;
+    let collide = false;
+    for (const p of placed) {
+      if (Math.abs(sx - p.x) < minDx && Math.abs(sy - p.y) < minDy) {
+        collide = true;
+        break;
+      }
+    }
+    if (collide) {
+      node.el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    placed.push({ x: sx, y: sy });
+
+    const fac = worldSim.getFaction(s.faction);
+    node.badge.textContent = fac.char;
+    node.badge.style.background = fac.color;
+    node.troops.textContent = showTroops ? `${Math.round(s.troops / 100) * 100}` : '';
+    node.el.classList.toggle('selected', worldSim.selectedCityId === s.id);
+    node.el.style.transform = `translate3d(${(sx - node.el.offsetWidth * 0.5).toFixed(1)}px, ${(sy - node.el.offsetHeight * 0.5).toFixed(1)}px, 0)`;
+  }
+
+  // Army nameplates (de-overlapped vertically against nearby city & army labels!)
+  for (let i = 0; i < armyTagPool.length; i++) {
+    const el = armyTagPool[i];
+    const a = worldSim.armies[i];
+    if (!a || a.troops <= 0) {
+      el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    mapProj.set(a.visualX, 4.3, a.visualZ).project(worldRenderer.camera);
+    if (mapProj.z < -1 || mapProj.z > 1) {
+      el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    const sx = (mapProj.x * 0.5 + 0.5) * w;
+    let sy = (-mapProj.y * 0.5 + 0.5) * h;
+    if (sx < 14 || sx > w - 14 || sy < 70 || sy > h - 96) {
+      el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    for (const p of placed) {
+      if (Math.abs(sx - p.x) < 62 && Math.abs(sy - p.y) < 18) {
+        sy = p.y - 20 >= 72 ? p.y - 20 : p.y + 20;
+      }
+    }
+    placed.push({ x: sx, y: sy });
+    el.dataset.armyId = String(a.id);
+    el.className = `map-army-tag${a.faction === 'liuBei' ? '' : ' enemy'}`;
+    el.textContent = `${a.officerName} ${a.troops}`;
+    el.style.transform = `translate3d(${(sx - el.offsetWidth * 0.5).toFixed(1)}px, ${(sy - el.offsetHeight * 0.5).toFixed(1)}px, 0)`;
+  }
+
+  // Floating map events
+  for (let i = 0; i < mapFloatPool.length; i++) {
+    const el = mapFloatPool[i];
+    const fe = worldSim.floatEvents[i];
+    if (!fe) {
+      el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    const p = 1 - fe.life / fe.maxLife;
+    mapProj.set(fe.x, 3.2 + p * 3.5, fe.z).project(worldRenderer.camera);
+    if (mapProj.z < -1 || mapProj.z > 1) {
+      el.style.transform = 'translate(-9999px, -9999px)';
+      continue;
+    }
+    const sx = (mapProj.x * 0.5 + 0.5) * w;
+    const sy = (-mapProj.y * 0.5 + 0.5) * h;
+    el.textContent = fe.text;
+    el.style.color = fe.color;
+    el.style.opacity = String(Math.max(0, 1 - p * p).toFixed(2));
+    el.style.transform = `translate3d(${(sx - el.offsetWidth * 0.5).toFixed(1)}px, ${(sy - el.offsetHeight * 0.5).toFixed(1)}px, 0)`;
+  }
+}
+
+// ---------- Tactical Controls & Minimap ----------
 const controls = createControls({
   canvas,
   camera,
   joystickZone: document.getElementById('joystick-zone'),
   joystickRing: document.getElementById('joystick-ring'),
   joystickKnob: document.getElementById('joystick-knob'),
+  isActive: () => appMode === 'battle',
   onFocusChange: (mode) => {
     focusLabel.textContent = mode.label;
     showToast(`镜头切换：${mode.label.replace('焦点：', '')}`, 'info');
   },
   onAction: (action, arg) => {
     audio.unlock();
-    if (sim.phase !== 'playing') return;
+    if (appMode !== 'battle' || sim.phase !== 'playing') return;
     if (action === 'officers') {
       toggleOfficersModal();
       return;
@@ -519,9 +1085,10 @@ function syncBrotherButtons() {
 }
 
 function syncStageIdentity() {
-  enemyCrestEl.textContent = sim.stage.bossChar;
-  worldTags.enemyHero.name.textContent = OFFICERS[sim.stage.bossKey].name;
-  fortress.setStagePlaque(sim.stage.id);
+  enemyCrestEl.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossChar : sim.stage.bossChar;
+  worldTags.enemyHero.name.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossName : OFFICERS[sim.stage.bossKey].name;
+  if (activeMapBattleCtx) fortress.setCustomPlaque(activeMapBattleCtx.plaque);
+  else fortress.setStagePlaque(sim.stage.id);
   costChargeEl.textContent = `${sim.getWillCost(SKILLS.charge.willCost)}气`;
   costFireEl.textContent = `${sim.getWillCost(STRATAGEMS.fire.willCost)}气`;
   costConfuseEl.textContent = `${sim.getWillCost(STRATAGEMS.confuse.willCost)}气`;
@@ -531,7 +1098,7 @@ function syncStageIdentity() {
 function renderDuelModal() {
   if (!activeDuel) return;
   const s = activeDuel;
-  duelTitleEl.textContent = `武将单挑 · ${sim.stage.subtitle}`;
+  duelTitleEl.textContent = `武将单挑 · ${activeMapBattleCtx ? activeMapBattleCtx.cityName : sim.stage.subtitle}`;
   duelRoundEl.textContent = s.round === 0 ? '整备出阵' : `第 ${s.round} / ${s.maxRounds} 合`;
 
   duelAllyCharEl.textContent = s.ally.char;
@@ -633,7 +1200,7 @@ btnDuelTrigger.addEventListener('pointerdown', (e) => {
   openDuelModal();
 });
 
-// ---------- Officers Five-Stat Dossier Modal ----------
+// ---------- Officers Dossier Modal ----------
 function buildOfficerCardHTML(o, isEnemy = false) {
   return `<div class="officer-item${isEnemy ? ' enemy' : ''}">
     <div class="officer-head"><strong>${o.name} · ${o.title}</strong><span>特技：${o.skillName}</span></div>
@@ -674,7 +1241,7 @@ function toggleOfficersModal(forceShow) {
 btnOfficers.addEventListener('click', () => toggleOfficersModal());
 btnCloseOfficers.addEventListener('click', () => toggleOfficersModal(false));
 
-// ---------- Start / Stage / Strategist Bindings ----------
+// ---------- Event Bindings ----------
 stageChips.forEach((chip) => {
   chip.addEventListener('click', () => {
     selectedStageIdx = Number(chip.getAttribute('data-stage')) || 0;
@@ -691,33 +1258,62 @@ stratChips.forEach((chip) => {
   });
 });
 
-function startBattle(stageOverrideIdx) {
-  if (typeof stageOverrideIdx === 'number') selectedStageIdx = stageOverrideIdx;
-  audio.unlock();
-  clearTimeout(duelCloseTimer);
-  activeDuel = null;
-  clearFloatTexts();
-  fortress.reset();
-  sim.reset(true, { stageIndex: selectedStageIdx, strategistId: selectedStratId });
-  syncStageIdentity();
-  autoCheckTimer = 0;
-  controls.resetCamera();
-  overlayStart.classList.add('hidden');
-  overlayResult.classList.add('hidden');
-  overlayDuel.classList.add('hidden');
-  overlayOfficers.classList.add('hidden');
-  touchControls.classList.remove('hidden');
-  minimapWrap.classList.remove('hidden');
-  updateFormationUI(sim.formation);
-  syncBrotherButtons();
-  syncHUD(true);
-  minimap.draw(sim, controls.getFocusWorldPos(), true);
-}
+btnEnterMap.addEventListener('click', enterMapMode);
+btnStart.addEventListener('click', () => enterBattleMode(selectedStageIdx, null));
+btnReplay.addEventListener('click', () => enterBattleMode(sim.stageIndex, activeMapBattleCtx));
+btnNextStage.addEventListener('click', () => enterBattleMode(Math.min(STAGES.length - 1, sim.stageIndex + 1), null));
+btnResetQuick.addEventListener('click', () => enterBattleMode(sim.stageIndex, activeMapBattleCtx));
+btnBackMap.addEventListener('click', () => returnFromBattleToMap(false));
+btnResultBackMap.addEventListener('click', () => returnFromBattleToMap(true));
 
-btnStart.addEventListener('click', () => startBattle(selectedStageIdx));
-btnReplay.addEventListener('click', () => startBattle(sim.stageIndex));
-btnNextStage.addEventListener('click', () => startBattle(Math.min(STAGES.length - 1, sim.stageIndex + 1)));
-btnResetQuick.addEventListener('click', () => startBattle(sim.stageIndex));
+// Map Toolbar buttons
+btnMapHome.addEventListener('click', () => {
+  audio.unlock();
+  const home = worldSim.getSettlement('pingyuan');
+  if (home) {
+    const wp = hexToWorld(home.col, home.row);
+    worldControls.panTo(wp.x, wp.z, 40);
+    worldSim.pendingEngage = null;
+    worldSim.selectedArmyId = null;
+    worldSim.selectedCityId = home.id;
+    worldSim.selectedHex = { col: home.col, row: home.row };
+    worldSim.recomputeReachable();
+    syncMapUI(true);
+  }
+});
+btnMapOverview.addEventListener('click', () => {
+  audio.unlock();
+  worldControls.focusChinaOverview();
+});
+btnMapQuick3d.addEventListener('click', () => enterBattleMode(selectedStageIdx, null, true));
+btnMapMute.addEventListener('click', () => {
+  audio.setMuted(!audio.isMuted());
+  btnMapMute.classList.toggle('muted', audio.isMuted());
+  btnMute.classList.toggle('muted', audio.isMuted());
+});
+btnMapMenu.addEventListener('click', () => {
+  appMode = 'title';
+  mapUi.classList.add('hidden');
+  mapDispatchModal.classList.add('hidden');
+  topHud.classList.remove('hidden');
+  overlayStart.classList.remove('hidden');
+});
+btnEndTurn.addEventListener('click', () => {
+  audio.unlock();
+  worldSim.endTurn();
+  syncMapUI(true);
+});
+btnMapContinue.addEventListener('click', () => mapVictoryModal.classList.add('hidden'));
+btnMapRestart.addEventListener('click', () => {
+  worldSim.reset();
+  mapVictoryModal.classList.add('hidden');
+  const home = worldSim.getSettlement('pingyuan');
+  if (home) {
+    const wp = hexToWorld(home.col, home.row);
+    worldControls.panTo(wp.x, wp.z, 42);
+  }
+  syncMapUI(true);
+});
 
 btnDismissRotate.addEventListener('click', () => {
   rotateHint.classList.add('dismissed');
@@ -743,6 +1339,7 @@ btnQuality.addEventListener('click', () => {
 btnMute.addEventListener('click', () => {
   audio.setMuted(!audio.isMuted());
   btnMute.classList.toggle('muted', audio.isMuted());
+  btnMapMute.classList.toggle('muted', audio.isMuted());
   showToast(audio.isMuted() ? '音效已静音' : '音效已开启', 'info');
 });
 
@@ -757,25 +1354,21 @@ btnGuanYu.addEventListener('pointerdown', (e) => {
   audio.unlock();
   sim.summonGuanYu();
 });
-
 btnZhangFei.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.unlock();
   sim.summonZhangFei();
 });
-
 btnPlotFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.unlock();
   sim.triggerFirePlot();
 });
-
 btnPlotConfuse.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.unlock();
   sim.triggerConfusePlot();
 });
-
 Object.entries(formButtons).forEach(([id, btn]) => {
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -783,13 +1376,11 @@ Object.entries(formButtons).forEach(([id, btn]) => {
     if (sim.phase === 'playing' && !sim.paused) sim.setFormation(id);
   });
 });
-
 btnCharge.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.unlock();
   sim.triggerCharge();
 });
-
 btnRally.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.unlock();
@@ -800,14 +1391,17 @@ btnRally.addEventListener('pointerdown', (e) => {
 function handleResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  camera.aspect = w / Math.max(1, h);
+  const aspect = w / Math.max(1, h);
+  camera.aspect = aspect;
   camera.updateProjectionMatrix();
+  worldRenderer.camera.aspect = aspect;
+  worldRenderer.camera.updateProjectionMatrix();
   applyQualityTier(activeTier);
 }
 window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
 
-// ---------- Throttled HUD Sync ----------
+// ---------- Throttled Battle HUD Sync ----------
 const lastHud = {
   ally: -1,
   enemy: -1,
@@ -915,7 +1509,7 @@ function syncHUD(force = false) {
   }
 }
 
-// ---------- Projected 3D Labels & Float Texts ----------
+// ---------- Projected 3D Labels (Battle) ----------
 const projVec = new THREE.Vector3();
 function projectTagPos(wx, wy, wz, visible) {
   if (!visible || sim.phase === 'title') return null;
@@ -943,9 +1537,7 @@ function updateWorldTags(dt) {
     const pt = projectTagPos(h.x, getTerrainHeight(h.x, h.z) + 5.7, h.z, true);
     if (pt) heroTagList.push({ el: worldTags.liu.el, pt });
     else applyTagTransform(worldTags.liu.el, null);
-  } else {
-    applyTagTransform(worldTags.liu.el, null);
-  }
+  } else applyTagTransform(worldTags.liu.el, null);
 
   if (sim.guanYu?.alive) {
     const g = sim.guanYu;
@@ -953,9 +1545,7 @@ function updateWorldTags(dt) {
     const pt = projectTagPos(g.x, getTerrainHeight(g.x, g.z) + 5.7, g.z, true);
     if (pt) heroTagList.push({ el: worldTags.guanyu.el, pt });
     else applyTagTransform(worldTags.guanyu.el, null);
-  } else {
-    applyTagTransform(worldTags.guanyu.el, null);
-  }
+  } else applyTagTransform(worldTags.guanyu.el, null);
 
   if (sim.zhangFei?.alive) {
     const z = sim.zhangFei;
@@ -963,9 +1553,7 @@ function updateWorldTags(dt) {
     const pt = projectTagPos(z.x, getTerrainHeight(z.x, z.z) + 5.7, z.z, true);
     if (pt) heroTagList.push({ el: worldTags.zhangfei.el, pt });
     else applyTagTransform(worldTags.zhangfei.el, null);
-  } else {
-    applyTagTransform(worldTags.zhangfei.el, null);
-  }
+  } else applyTagTransform(worldTags.zhangfei.el, null);
 
   if (sim.enemyHero?.alive) {
     const eh = sim.enemyHero;
@@ -973,9 +1561,7 @@ function updateWorldTags(dt) {
     const pt = projectTagPos(eh.x, getTerrainHeight(eh.x, eh.z) + (sim.stage.bossKey === 'luBu' ? 6.2 : 5.6), eh.z, true);
     if (pt) heroTagList.push({ el: worldTags.enemyHero.el, pt });
     else applyTagTransform(worldTags.enemyHero.el, null);
-  } else {
-    applyTagTransform(worldTags.enemyHero.el, null);
-  }
+  } else applyTagTransform(worldTags.enemyHero.el, null);
 
   heroTagList.sort((a, b) => a.pt.y - b.pt.y);
   for (let i = 0; i < heroTagList.length; i++) {
@@ -995,9 +1581,7 @@ function updateWorldTags(dt) {
     if (gPt && gPt.y < 86) gPt.y = 86;
     applyTagTransform(worldTags.gate.el, gPt);
     worldTags.gate.hp.style.width = `${Math.round((sim.gateHp / sim.gateMaxHp) * 100)}%`;
-  } else {
-    applyTagTransform(worldTags.gate.el, null);
-  }
+  } else applyTagTransform(worldTags.gate.el, null);
 
   const drumPt = projectTagPos(WORLD.drumPos.x, getTerrainHeight(WORLD.drumPos.x, WORLD.drumPos.z) + 6.8, WORLD.drumPos.z, true);
   applyTagTransform(worldTags.drum.el, drumPt);
@@ -1036,6 +1620,7 @@ function updateWorldTags(dt) {
 // ---------- Main Loop ----------
 let prevTime = performance.now();
 let smoothFps = 60;
+let globalTime = 0;
 
 touchControls.classList.add('hidden');
 minimapWrap.classList.add('hidden');
@@ -1043,13 +1628,26 @@ syncStageIdentity();
 updateFormationUI(sim.formation);
 syncBrotherButtons();
 syncHUD(true);
+syncMapUI(true);
 
 function animate(now) {
   requestAnimationFrame(animate);
   const rawDt = (now - prevTime) / 1000;
   prevTime = now;
   const dt = Math.min(0.05, Math.max(0.001, rawDt));
+  globalTime += dt;
   smoothFps = smoothFps * 0.9 + (1 / Math.max(0.001, rawDt)) * 0.1;
+
+  if (appMode === 'map') {
+    worldSim.step(dt);
+    worldControls.update(dt);
+    worldRenderer.sync(worldSim, globalTime);
+    renderer.render(worldRenderer.scene, worldRenderer.camera);
+    updateMapLabels();
+    chinaMinimap.draw(worldSim, worldControls.getFocusWorld(), false);
+    syncMapUI(false);
+    return;
+  }
 
   if (QUALITY_MODES[qualityModeIdx] === 'auto' && sim.phase === 'playing') {
     autoCheckTimer += dt;
@@ -1085,35 +1683,26 @@ requestAnimationFrame(animate);
 // Verification inspection hook
 window.__TK190 = {
   getState() {
+    const totals = worldSim.getPlayerTotals();
     return {
+      appMode,
       phase: sim.phase,
       paused: sim.paused,
       stageIndex: sim.stageIndex,
-      stageName: sim.stage.name,
-      bossKey: sim.stage.bossKey,
-      strategist: sim.strategistId,
+      turn: worldSim.turn,
+      playerCities: totals.cities,
+      totalCities: totals.totalCities,
+      worldArmies: worldSim.armies.length,
+      selectedHex: worldSim.selectedHex,
+      worldDrawCalls: appMode === 'map' ? renderer.info.render.calls : 0,
       fps: Math.round(smoothFps),
       drawCalls: postPipeline.getSceneDrawCalls(),
-      triangles: renderer.info.render.triangles,
       quality: `${QUALITY_MODES[qualityModeIdx]}:${activeTier}`,
       allyAlive: sim.allyAliveCount,
       enemyAlive: sim.enemyAliveCount,
       allyWill: Math.round(sim.allyWill),
       enemyWill: Math.round(sim.enemyWill),
-      fireOrbsAlive: sim.fireOrbs.filter((o) => o.alive).length,
-      fireZones: sim.fireZones.length,
-      counterHits: sim.counterHits,
-      critCount: sim.critCount,
-      stratagemCount: sim.stratagemCount,
-      duelAvailable: sim.duelAvailable,
-      duelDone: sim.duelDone,
-      guanYuUsed: sim.guanYuUsed,
-      zhangFeiUsed: sim.zhangFeiUsed,
-      heroHp: sim.allyHero ? Math.round(sim.allyHero.hp) : 0,
-      gateHp: Math.round(sim.gateHp),
-      flagCapture: +sim.flagCapture.toFixed(2),
       formation: sim.formation,
-      focusMode: controls.getFocusMode().id,
     };
   },
 };

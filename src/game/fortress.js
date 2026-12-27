@@ -456,6 +456,17 @@ export function createFortress(scene, flagsOut, extraFlamePositions = []) {
         plaqueMat.needsUpdate = true;
       }
     },
+    setCustomPlaque(text, bgHex = '#5e1a18') {
+      const cacheKey = `custom:${text}`;
+      if (!plaqueTextures[cacheKey]) {
+        plaqueTextures[cacheKey] = createPlaqueTexture(text, bgHex, '#f0c665', '#fff4d4');
+      }
+      const tex = plaqueTextures[cacheKey];
+      if (plaqueMat.map !== tex) {
+        plaqueMat.map = tex;
+        plaqueMat.needsUpdate = true;
+      }
+    },
     updateDrumAura(time, allyNearDrum) {
       const pulse = 0.5 + 0.5 * Math.sin(time * (allyNearDrum ? 5.2 : 2.2));
       drumAuraMat.color.setHex(allyNearDrum ? 0xecc871 : 0x62f2ba);
