@@ -64,6 +64,46 @@ export function updateEnemyAI(sim, dt) {
     const u = sim.units[i];
     if (!u.alive || u.team !== 'enemy') continue;
 
+    // Discord (内讧): enemy turns against nearest fellow enemy unit!
+    if (u.discordTimer > 0 && !u.immobile) {
+      let target = null;
+      let bestD = 16;
+      for (let j = 0; j < sim.units.length; j++) {
+        const other = sim.units[j];
+        if (other === u || !other.alive || other.team !== 'enemy' || other.immobile) continue;
+        const d = Math.hypot(other.x - u.x, other.z - u.z);
+        if (d < bestD) {
+          bestD = d;
+          target = other;
+        }
+      }
+      if (target) {
+        const dx = target.x - u.x;
+        const dz = target.z - u.z;
+        u.yaw = Math.atan2(dx, dz);
+        if (u.type === 'Archer') {
+          if (bestD <= u.range && u.atkTimer <= 0) {
+            sim.fireArrow(u, target.x, target.z, u.atk * 0.9, false, 'ally');
+            u.atkTimer = u.atkCd * 1.05;
+            u.attackLunge = 0.55;
+          } else if (bestD > u.range * 0.9) {
+            sim.steerUnitToward(u, target.x, target.z, dt, 0.78);
+          }
+        } else if (bestD <= u.range) {
+          if (u.atkTimer <= 0) {
+            sim.performMeleeHit(u, target, u.atk * 0.92);
+            u.atkTimer = u.atkCd * 1.05;
+            u.attackLunge = 1.0;
+          }
+        } else {
+          sim.steerUnitToward(u, target.x, target.z, dt, 0.92);
+        }
+      } else {
+        u.speedNow *= 0.5;
+      }
+      continue;
+    }
+
     // Stunned (Zhang Fei roar / square spiral) or Confused (扰乱 stratagem) enemies cannot act
     if (u.stunTimer > 0 || u.confuseTimer > 0) {
       u.speedNow *= 0.5;
@@ -104,38 +144,63 @@ export function updateEnemyAI(sim, dt) {
       engageDist = sim.cavalryTriggered ? 68 : 14;
       holdHome = !sim.cavalryTriggered;
     } else if (u.squad === 'gateGuard') {
-      engageDist = u.isHero && sim.stage?.bossKey === 'luBu' ? 34 : sim.gateAlerted ? 24 : 14;
+      engageDist = u.isHero && (u.heroKey === 'luBu' || u.heroKey === 'huangZhong') ? 34 : sim.gateAlerted ? 24 : 14;
       holdHome = true;
     } else if (u.squad === 'flagGuard') {
       engageDist = 19;
       holdHome = true;
     }
 
-    // Lu Bu periodic Musou sweep when fighting closely at high morale
-    if (u.isHero && u.heroKey === 'luBu' && sim.enemyWill >= 45) {
+    // Bespoke enemy boss active skills when fighting at adequate morale
+    if (u.isHero && sim.enemyWill >= 35) {
       u.specialCd = (u.specialCd ?? 5.5) - dt;
       if (u.specialCd <= 0) {
-        const closeAlly = findNearestUnit(sim, u.x, u.z, 'ally', 7.5);
-        if (closeAlly) {
-          u.specialCd = 7.5;
-          for (let j = 0; j < sim.units.length; j++) {
-            const ally = sim.units[j];
-            if (!ally.alive || ally.team !== 'ally') continue;
-            if (Math.hypot(ally.x - u.x, ally.z - u.z) <= 7.8) {
-              sim.applyDamage(ally, u.atk * 1.38 * atkScale, false, 'Hero');
+        const hk = u.heroKey;
+        const bossInfo = OFFICERS[hk] || OFFICERS.huaXiong;
+        if (hk === 'huangZhong') {
+          const aim = findNearestUnit(sim, u.x, u.z, 'ally', 26);
+          if (aim) {
+            u.specialCd = 7.5;
+            u.yaw = Math.atan2(aim.x - u.x, aim.z - u.z);
+            for (let k = -1; k <= 1; k++) {
+              sim.fireArrow(u, aim.x + k * 2.4, aim.z + (Math.random() - 0.5) * 1.6, u.atk * 1.25 * atkScale, true);
             }
+            sim.emit('cutin', {
+              officerId: hk,
+              char: bossInfo.char,
+              name: bossInfo.name,
+              skill: bossInfo.activeSkill?.name || '百步穿杨',
+              quote: bossInfo.critQuote,
+              tone: 'enemy',
+            });
           }
-          sim.changeWill('ally', -6);
-          sim.spawnBurst(u.x, getTerrainHeight(u.x, u.z) + 1.6, u.z, 18, 0xff5a3a, 6.2);
-          sim.emit('heroSlash', { x: u.x, z: u.z, yaw: u.yaw, color: 0xff5538, scale: 2.25 });
-          sim.emit('cutin', {
-            officerId: 'luBu',
-            char: '吕',
-            name: '吕布',
-            skill: '飞将无双',
-            quote: OFFICERS.luBu.critQuote,
-            tone: 'enemy',
-          });
+        } else {
+          const closeAlly = findNearestUnit(sim, u.x, u.z, 'ally', 7.8);
+          if (closeAlly) {
+            u.specialCd = hk === 'luBu' ? 7.2 : 8.2;
+            const radius = hk === 'luBu' ? 8.0 : 6.8;
+            const mult = hk === 'luBu' ? 1.38 : 1.18;
+            for (let j = 0; j < sim.units.length; j++) {
+              const ally = sim.units[j];
+              if (!ally.alive || ally.team !== 'ally') continue;
+              if (Math.hypot(ally.x - u.x, ally.z - u.z) <= radius) {
+                sim.applyDamage(ally, u.atk * mult * atkScale, false, 'Hero');
+                if (hk === 'sunJian' && ally.alive) ally.burnTimer = 2.0;
+              }
+            }
+            sim.changeWill('ally', hk === 'yanLiang' ? -9 : -6);
+            const fxCol = bossInfo.activeSkill?.colorHex || 0xff5a3a;
+            sim.spawnBurst(u.x, getTerrainHeight(u.x, u.z) + 1.6, u.z, 18, fxCol, 6.2);
+            sim.emit('heroSlash', { x: u.x, z: u.z, yaw: u.yaw, color: fxCol, scale: 2.15 });
+            sim.emit('cutin', {
+              officerId: hk,
+              char: bossInfo.char,
+              name: bossInfo.name,
+              skill: bossInfo.activeSkill?.name || bossInfo.skillName,
+              quote: bossInfo.critQuote,
+              tone: 'enemy',
+            });
+          }
         }
       }
     }

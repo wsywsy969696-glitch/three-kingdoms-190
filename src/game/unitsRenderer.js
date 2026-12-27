@@ -1,13 +1,10 @@
 import * as THREE from 'three';
-import { COLORS, FORMATIONS } from './config.js';
+import { COLORS, FORMATIONS, OFFICERS } from './config.js';
 import {
   createInfantryGeometry,
   createArcherGeometry,
   createCavalryGeometry,
-  createHeroParts,
-  createGuanYuParts,
-  createZhangFeiParts,
-  createLuBuParts,
+  createOfficerParts,
   createFireOrbGeometry,
   createArrowGeometry,
   createFlutteringFlag,
@@ -22,6 +19,8 @@ const FLASH_ENEMY = new THREE.Color(0xff8e75);
 const HEAL_TINT = new THREE.Color(0x9dffcf);
 const STUN_TINT = new THREE.Color(0xeadb70);
 const CONFUSE_TINT = new THREE.Color(0x9a88ff);
+const DISCORD_TINT = new THREE.Color(0xf06292);
+const SHIELD_TINT = new THREE.Color(0x88e5ff);
 const BURN_TINT = new THREE.Color(0xff9955);
 const FIRE_ARROW_COLOR = new THREE.Color(2.0, 0.85, 0.25);
 
@@ -103,9 +102,9 @@ export function createUnitsRenderer(scene, flagsOut) {
   const armorBump = createArmorBumpTexture();
   let maxParticles = MAX_PARTICLES_LIMIT;
 
-  // Sized safely to hold Stage 2 (Tiger Trap Pass) + Mi Zhu infantry bonus
+  // Sized safely to hold Stage 2 + Mi Zhu infantry bonus + Ambush spawn troops
   const pools = {
-    allyInfantry: makeUnitPool(createInfantryGeometry(true), 32, armorBump),
+    allyInfantry: makeUnitPool(createInfantryGeometry(true), 44, armorBump),
     allyArcher: makeUnitPool(createArcherGeometry(true), 20, armorBump),
     allyCavalry: makeUnitPool(createCavalryGeometry(true), 16, armorBump),
     enemyInfantry: makeUnitPool(createInfantryGeometry(false), 42, armorBump),
@@ -114,24 +113,28 @@ export function createUnitsRenderer(scene, flagsOut) {
   };
   Object.values(pools).forEach((m) => group.add(m));
 
-  // Dual-material sculpted hero groups (matte robes/horse + gleaming PBR metal armor/weapons)
-  const allyHeroGroup = makeDualHeroGroup(createHeroParts(true), '刘', '#1b825c', '#e5ba5c', flagsOut, armorBump);
-  group.add(allyHeroGroup);
-
-  const guanYuGroup = makeDualHeroGroup(createGuanYuParts(), '关', '#15694b', '#ecc871', flagsOut, armorBump);
-  guanYuGroup.visible = false;
-  group.add(guanYuGroup);
-
-  const zhangFeiGroup = makeDualHeroGroup(createZhangFeiParts(), '张', '#2f2926', '#d69d46', flagsOut, armorBump);
-  zhangFeiGroup.visible = false;
-  group.add(zhangFeiGroup);
-
-  const enemyHeroGroup = makeDualHeroGroup(createHeroParts(false), '华', '#a32828', '#d2a04b', flagsOut, armorBump);
-  group.add(enemyHeroGroup);
-
-  const luBuGroup = makeDualHeroGroup(createLuBuParts(), '吕', '#2a1a1d', '#ecc871', flagsOut, armorBump);
-  luBuGroup.visible = false;
-  group.add(luBuGroup);
+  // Lazy cache of bespoke dual-material officer models (17 named heroes)
+  const heroGroups = new Map();
+  function getOrCreateHeroGroup(slotKey, officerKey) {
+    if (heroGroups.has(slotKey)) return heroGroups.get(slotKey);
+    const info = OFFICERS[officerKey] || OFFICERS.liuBei;
+    const m = info.model || { bannerBg: '#1b825c', bannerBorder: '#e5ba5c' };
+    const hg = makeDualHeroGroup(
+      createOfficerParts(officerKey),
+      info.char,
+      m.bannerBg,
+      m.bannerBorder,
+      flagsOut,
+      armorBump,
+    );
+    hg.visible = false;
+    group.add(hg);
+    heroGroups.set(slotKey, hg);
+    return hg;
+  }
+  // Pre-warm starting heroes so title frame renders instantly
+  getOrCreateHeroGroup('ally:army:liuBei', 'liuBei');
+  getOrCreateHeroGroup('enemy:gateGuard:huaXiong', 'huaXiong');
 
   // San11 Battlefield Fire Orbs (火球陷阱, 1 InstancedMesh)
   const fireOrbMesh = new THREE.InstancedMesh(
@@ -378,12 +381,16 @@ export function createUnitsRenderer(scene, flagsOut) {
 
         if (u.hitFlash > 0) {
           mesh.setColorAt(idx, u.team === 'ally' ? FLASH_ALLY : FLASH_ENEMY);
+        } else if (u.discordTimer > 0) {
+          mesh.setColorAt(idx, DISCORD_TINT);
         } else if (u.confuseTimer > 0) {
           mesh.setColorAt(idx, CONFUSE_TINT);
         } else if (u.stunTimer > 0) {
           mesh.setColorAt(idx, STUN_TINT);
         } else if (u.burnTimer > 0) {
           mesh.setColorAt(idx, BURN_TINT);
+        } else if (u.team === 'ally' && (u.shieldTimer > 0 || sim.allyShieldTimer > 0)) {
+          mesh.setColorAt(idx, SHIELD_TINT);
         } else if (u.team === 'ally' && sim.rallyTimer > 0) {
           mesh.setColorAt(idx, HEAL_TINT);
         } else {
@@ -403,13 +410,17 @@ export function createUnitsRenderer(scene, flagsOut) {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       });
 
-      syncHeroMesh(allyHeroGroup, sim.allyHero, time, 0.3);
-      syncHeroMesh(guanYuGroup, sim.guanYu, time, 0.3);
-      syncHeroMesh(zhangFeiGroup, sim.zhangFei, time, 0.28);
-
-      const isLuBu = sim.stage?.bossKey === 'luBu';
-      syncHeroMesh(enemyHeroGroup, isLuBu ? null : sim.enemyHero, time, 0.26);
-      syncHeroMesh(luBuGroup, isLuBu ? sim.enemyHero : null, time, 0.3);
+      heroGroups.forEach((hg) => {
+        hg.visible = false;
+      });
+      const activeHeroes = [sim.allyHero, sim.companionA || sim.guanYu, sim.companionB || sim.zhangFei, sim.enemyHero];
+      for (const hUnit of activeHeroes) {
+        if (!hUnit || !hUnit.alive) continue;
+        const hKey = hUnit.heroKey || (hUnit.team === 'ally' ? 'liuBei' : 'huaXiong');
+        const slotKey = `${hUnit.team}:${hUnit.squad || 'army'}:${hKey}`;
+        const hg = getOrCreateHeroGroup(slotKey, hKey);
+        syncHeroMesh(hg, hUnit, time, hUnit.team === 'ally' ? 0.3 : 0.28);
+      }
 
       // Sync battlefield Fire Orbs
       let orbIdx = 0;
@@ -520,9 +531,9 @@ export function createUnitsRenderer(scene, flagsOut) {
         const pz = sim.skillPulsePos?.z ?? sim.allyHero?.z ?? 0;
         const py = getTerrainHeight(px, pz);
         const expand =
-          sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'fire'
+          sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'fire' || sim.skillPulseType === 'discord'
             ? 6.8
-            : sim.skillPulseType === 'confuse'
+            : sim.skillPulseType === 'confuse' || sim.skillPulseType === 'ambush'
               ? 6.2
               : sim.skillPulseType === 'guanyu'
                 ? 5.8
@@ -531,17 +542,23 @@ export function createUnitsRenderer(scene, flagsOut) {
         skillRing.position.set(px, py + 0.24, pz);
         skillRing.scale.set(sc, sc, 1);
         const ringColor =
-          sim.skillPulseType === 'rally'
-            ? COLORS.allyJadeLight
-            : sim.skillPulseType === 'guanyu'
-              ? 0x4ef5b5
-              : sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'tactic'
-                ? 0xf5b342
-                : sim.skillPulseType === 'fire'
-                  ? 0xff5b24
-                  : sim.skillPulseType === 'confuse'
-                    ? 0x8b74ff
-                    : 0xf06d38;
+          sim.skillPulseColor != null
+            ? sim.skillPulseColor
+            : sim.skillPulseType === 'rally'
+              ? COLORS.allyJadeLight
+              : sim.skillPulseType === 'guanyu'
+                ? 0x4ef5b5
+                : sim.skillPulseType === 'zhangfei' || sim.skillPulseType === 'tactic'
+                  ? 0xf5b342
+                  : sim.skillPulseType === 'fire'
+                    ? 0xff5b24
+                    : sim.skillPulseType === 'confuse'
+                      ? 0x8b74ff
+                      : sim.skillPulseType === 'discord'
+                        ? 0xe04884
+                        : sim.skillPulseType === 'ambush'
+                          ? 0x44d9a6
+                          : 0xf06d38;
         skillRingMat.color.setHex(ringColor).multiplyScalar(1.5);
         skillRingMat.opacity = (1.0 - p) * 0.9;
       } else {

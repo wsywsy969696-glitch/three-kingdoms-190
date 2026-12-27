@@ -210,6 +210,10 @@ export function createControls({ canvas, camera, joystickZone, joystickRing, joy
       onAction('fire');
     } else if (code === 'KeyG') {
       onAction('confuse');
+    } else if (code === 'KeyY') {
+      onAction('discord');
+    } else if (code === 'KeyU') {
+      onAction('ambush');
     } else if (code === 'KeyV') {
       onAction('duel');
     } else if (code === 'KeyO') {

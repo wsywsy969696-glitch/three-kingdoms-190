@@ -3,6 +3,7 @@ import {
   createArcherGeometry,
   createCavalryGeometry,
   createInfantryGeometry,
+  createMiniOfficerGeometry,
   mergeColoredParts,
 } from '../geometry.js';
 import { FACTIONS, TERRAIN_META } from './chinaData.js';
@@ -293,6 +294,37 @@ export function createWorldRenderer(worldSim, sharedEnvMap) {
   initColors(armyBaseMesh, MAX_ARMIES);
   scene.add(armyBaseMesh);
 
+  // Bespoke 3D officer miniatures (reusing cached BufferGeometry per officerKey, 1 draw call per active hero army!)
+  const officerMiniMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.28 });
+  const officerMiniMeshes = new Map();
+  function getOrCreateOfficerMini(armyId, officerKey) {
+    const existing = officerMiniMeshes.get(armyId);
+    if (existing && existing.officerKey === officerKey) return existing.mesh;
+    if (existing) {
+      scene.remove(existing.mesh);
+      officerMiniMeshes.delete(armyId);
+    }
+    const geo = createMiniOfficerGeometry(officerKey);
+    const mesh = new THREE.Mesh(geo, officerMiniMat);
+    mesh.scale.set(0.95, 0.95, 0.95);
+    scene.add(mesh);
+    officerMiniMeshes.set(armyId, { mesh, officerKey });
+    return mesh;
+  }
+
+  // Spy network floating violet-gold indicator rings over infiltrated cities (1 draw call)
+  const MAX_SPY_MARKERS = 16;
+  const spyRingGeo = new THREE.TorusGeometry(HEX_RADIUS * 0.62, 0.085, 6, 20);
+  spyRingGeo.rotateX(Math.PI / 2);
+  const spyMarkerMesh = new THREE.InstancedMesh(
+    spyRingGeo,
+    new THREE.MeshBasicMaterial({ color: 0xd98cff, transparent: true, opacity: 0.88, depthWrite: false }),
+    MAX_SPY_MARKERS,
+  );
+  spyMarkerMesh.frustumCulled = false;
+  initColors(spyMarkerMesh, MAX_SPY_MARKERS);
+  scene.add(spyMarkerMesh);
+
   // Raycasting helper
   const raycaster = new THREE.Raycaster();
   const ndcVec = new THREE.Vector2();
@@ -319,6 +351,7 @@ export function createWorldRenderer(worldSim, sharedEnvMap) {
     },
     sync(sim, time) {
       // Update 45 settlement faction rings & flags
+      let spyIdx = 0;
       for (let i = 0; i < sim.settlements.length; i++) {
         const s = sim.settlements[i];
         const wp = hexToWorld(s.col, s.row);
@@ -341,11 +374,24 @@ export function createWorldRenderer(worldSim, sharedEnvMap) {
         dummy.updateMatrix();
         cityFlagMesh.setMatrixAt(i, dummy.matrix);
         cityFlagMesh.setColorAt(i, tmpColor.setHex(colHex));
+
+        if (sim.getSpyAtCity?.(s.id) && spyIdx < MAX_SPY_MARKERS) {
+          const spPulse = 0.94 + Math.sin(time * 3.8 + spyIdx) * 0.08;
+          dummy.position.set(wp.x, elev + 1.85 + Math.sin(time * 2.6 + spyIdx) * 0.18, wp.z);
+          dummy.rotation.set(0, time * 0.8 + spyIdx, 0);
+          dummy.scale.set(spPulse, 1, spPulse);
+          dummy.updateMatrix();
+          spyMarkerMesh.setMatrixAt(spyIdx++, dummy.matrix);
+        }
       }
       cityRingMesh.instanceMatrix.needsUpdate = true;
       if (cityRingMesh.instanceColor) cityRingMesh.instanceColor.needsUpdate = true;
       cityFlagMesh.instanceMatrix.needsUpdate = true;
       if (cityFlagMesh.instanceColor) cityFlagMesh.instanceColor.needsUpdate = true;
+
+      spyMarkerMesh.count = spyIdx;
+      for (let i = spyIdx; i < MAX_SPY_MARKERS; i++) spyMarkerMesh.setMatrixAt(i, zeroMat);
+      spyMarkerMesh.instanceMatrix.needsUpdate = true;
 
       // Update highlight hex rings
       let hlIdx = 0;
@@ -404,38 +450,58 @@ export function createWorldRenderer(worldSim, sharedEnvMap) {
       hlMesh.instanceMatrix.needsUpdate = true;
       if (hlMesh.instanceColor) hlMesh.instanceColor.needsUpdate = true;
 
-      // Update 3D army tokens
+      // Update 3D army tokens (bespoke sculpted officer miniatures for named generals!)
       const counts = { Cavalry: 0, Infantry: 0, Archer: 0 };
+      const activeIds = new Set();
       let baseIdx = 0;
       for (const a of sim.armies) {
         if (a.troops <= 0 || baseIdx >= MAX_ARMIES) continue;
-        const pool = armyPools[a.unitType] || armyPools.Cavalry;
-        const idx = counts[a.unitType] ?? 0;
+        activeIds.add(a.id);
         const cell = grid.cellMap.get(hexKey(a.col, a.row));
         const elev = cell?.elev ?? 0.45;
         const moving = !!a.moveTo;
         const bob = moving ? Math.abs(Math.sin(a.bobPhase)) * 0.42 : Math.sin(time * 2.5 + a.id) * 0.06;
         const facCol = (FACTIONS[a.faction] || FACTIONS.neutral).hex;
 
-        // Base plinth ring tinted by faction
+        // Base plinth ring tinted by faction (or pulsing magenta if confused by 离间敌军)
         dummy.position.set(a.visualX, elev + 0.14, a.visualZ);
         dummy.rotation.set(0, 0, 0);
         const selScale = sim.selectedArmyId === a.id ? 1.16 : 1.0;
         dummy.scale.set(selScale, 1, selScale);
         dummy.updateMatrix();
         armyBaseMesh.setMatrixAt(baseIdx, dummy.matrix);
-        armyBaseMesh.setColorAt(baseIdx, tmpColor.setHex(facCol));
+        armyBaseMesh.setColorAt(
+          baseIdx,
+          tmpColor.setHex(a.confusedTurns > 0 ? 0xf06292 : facCol),
+        );
         baseIdx++;
 
-        // Sculpted miniature unit token
-        dummy.position.set(a.visualX, elev + 0.25 + bob, a.visualZ);
-        dummy.rotation.set(0, a.yaw, 0);
-        dummy.scale.set(1.08, 1.08, 1.08);
-        dummy.updateMatrix();
-        pool.setMatrixAt(idx, dummy.matrix);
-        pool.setColorAt(idx, a.faction === 'liuBei' ? WHITE : tmpColor.setHex(facCol).lerp(WHITE, 0.35));
-        counts[a.unitType] = idx + 1;
+        if (a.officerKey && OFFICERS_HAS_MODEL(a.officerKey)) {
+          const mini = getOrCreateOfficerMini(a.id, a.officerKey);
+          mini.visible = true;
+          const sway = a.confusedTurns > 0 ? Math.sin(time * 7 + a.id) * 0.4 : 0;
+          mini.position.set(a.visualX, elev + 0.22 + bob, a.visualZ);
+          mini.rotation.set(0, a.yaw + sway, 0);
+        } else {
+          const pool = armyPools[a.unitType] || armyPools.Cavalry;
+          const idx = counts[a.unitType] ?? 0;
+          dummy.position.set(a.visualX, elev + 0.25 + bob, a.visualZ);
+          dummy.rotation.set(0, a.yaw, 0);
+          dummy.scale.set(1.08, 1.08, 1.08);
+          dummy.updateMatrix();
+          pool.setMatrixAt(idx, dummy.matrix);
+          pool.setColorAt(idx, a.faction === 'liuBei' ? WHITE : tmpColor.setHex(facCol).lerp(WHITE, 0.35));
+          counts[a.unitType] = idx + 1;
+        }
       }
+      // Hide/cleanup removed armies' bespoke meshes
+      officerMiniMeshes.forEach((entry, aid) => {
+        if (!activeIds.has(aid)) {
+          scene.remove(entry.mesh);
+          officerMiniMeshes.delete(aid);
+        }
+      });
+
       armyBaseMesh.count = baseIdx;
       for (let i = baseIdx; i < MAX_ARMIES; i++) armyBaseMesh.setMatrixAt(i, zeroMat);
       armyBaseMesh.instanceMatrix.needsUpdate = true;
@@ -450,4 +516,8 @@ export function createWorldRenderer(worldSim, sharedEnvMap) {
       });
     },
   };
+}
+
+function OFFICERS_HAS_MODEL(key) {
+  return !!key;
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS } from './config.js';
+import { COLORS, OFFICERS } from './config.js';
 
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
@@ -370,6 +370,290 @@ export function createLuBuParts() {
   ];
 
   return { matteGeo: mergeColoredParts(matte), metalGeo: mergeColoredParts(metal) };
+}
+
+function mergeTwoColoredGeometries(geoA, geoB) {
+  const posA = geoA.getAttribute('position');
+  const normA = geoA.getAttribute('normal');
+  const colA = geoA.getAttribute('color');
+  const posB = geoB.getAttribute('position');
+  const normB = geoB.getAttribute('normal');
+  const colB = geoB.getAttribute('color');
+  const total = posA.count + posB.count;
+
+  const positions = new Float32Array(total * 3);
+  const normals = new Float32Array(total * 3);
+  const colors = new Float32Array(total * 3);
+  positions.set(posA.array, 0);
+  positions.set(posB.array, posA.count * 3);
+  normals.set(normA.array, 0);
+  normals.set(normB.array, posA.count * 3);
+  colors.set(colA.array, 0);
+  colors.set(colB.array, posA.count * 3);
+
+  geoA.dispose();
+  geoB.dispose();
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Bespoke dual-material sculptor covering all 17 named Three Kingdoms officers.
+ */
+export function createOfficerParts(officerKey) {
+  if (officerKey === 'liuBei') return createHeroParts(true);
+  if (officerKey === 'guanYu') return createGuanYuParts();
+  if (officerKey === 'zhangFei') return createZhangFeiParts();
+  if (officerKey === 'luBu') return createLuBuParts();
+  if (officerKey === 'huaXiong') return createHeroParts(false);
+
+  const info = OFFICERS[officerKey];
+  if (!info || !info.model) return createHeroParts(true);
+  const m = info.model;
+  const s = m.scale || 1.24;
+  const horse = buildHorseParts(m.horseHex, m.robeHex, m.trimHex, s);
+
+  const matte = [
+    ...horse.matte,
+    // Sculpted robe/tunic & billowing cape
+    { geo: new THREE.CylinderGeometry(0.36, 0.34, 0.84, 8), color: m.robeHex, pos: [0, 2.24, -0.04], scale: [1.06, 1, 0.74] },
+    { geo: new THREE.BoxGeometry(0.72, 1.18, 0.1), color: m.capeHex, pos: [0, 2.02, -0.43], rot: [0.32, 0, 0] },
+    { geo: new THREE.IcosahedronGeometry(0.21, 1), color: m.skinHex, pos: [0, 2.84, 0], keepNormals: true },
+  ];
+  const metal = [
+    ...horse.metal,
+    { geo: new THREE.BoxGeometry(1.02, 0.46, 0.25), color: m.trimHex, pos: [0, 1.48, 1.16 * (s / 1.24)] },
+    { geo: new THREE.CylinderGeometry(0.39, 0.4, 0.18, 8), color: m.trimHex, pos: [0, 1.9, -0.04], scale: [1.08, 1, 0.76] },
+    { geo: new THREE.SphereGeometry(0.23, 7, 6), color: m.armorHex, pos: [-0.45, 2.52, -0.04], keepNormals: true },
+    { geo: new THREE.SphereGeometry(0.23, 7, 6), color: m.armorHex, pos: [0.45, 2.52, -0.04], keepNormals: true },
+  ];
+
+  // Eyepatch accent (夏侯惇)
+  if (m.eyepatch) {
+    matte.push(
+      { geo: new THREE.BoxGeometry(0.14, 0.08, 0.12), color: 0x161414, pos: [-0.08, 2.87, 0.19] },
+      { geo: new THREE.BoxGeometry(0.42, 0.04, 0.04), color: 0x161414, pos: [0, 2.88, 0.18], rot: [0, 0, 0.18] },
+    );
+  }
+
+  // Distinct facial hair
+  if (m.beard === 'longBlack') {
+    matte.push({ geo: new THREE.ConeGeometry(0.15, 0.72, 5), color: 0x1b1918, pos: [0, 2.38, 0.24], rot: [3.08, 0, 0] });
+  } else if (m.beard === 'longWhite') {
+    matte.push({ geo: new THREE.ConeGeometry(0.15, 0.68, 5), color: 0xedeae4, pos: [0, 2.42, 0.24], rot: [3.08, 0, 0] });
+  } else if (m.beard === 'shortWhite') {
+    matte.push({ geo: new THREE.ConeGeometry(0.1, 0.34, 5), color: 0xf4f0e8, pos: [0, 2.58, 0.22], rot: [3.08, 0, 0] });
+  } else if (m.beard === 'shortBlack' || m.beard === 'neat') {
+    matte.push({ geo: new THREE.ConeGeometry(0.095, 0.34, 5), color: 0x211d1a, pos: [0, 2.58, 0.22], rot: [3.08, 0, 0] });
+  } else if (m.beard === 'bristling') {
+    matte.push({ geo: new THREE.BoxGeometry(0.36, 0.4, 0.18), color: 0x1a1716, pos: [0, 2.54, 0.21], rot: [-0.14, 0, 0] });
+  }
+
+  // Distinct Headwear silhouettes
+  switch (m.headwear) {
+    case 'plumeHelm':
+      metal.push(
+        { geo: new THREE.SphereGeometry(0.23, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64), color: 0xe6eff7, pos: [0, 2.94, 0], keepNormals: true },
+        { geo: new THREE.CylinderGeometry(0.05, 0.06, 0.28, 6), color: m.trimHex, pos: [0, 3.22, 0] },
+      );
+      matte.push(
+        { geo: new THREE.ConeGeometry(0.12, 0.62, 6), color: 0x3b8bc4, pos: [0, 3.36, -0.22], rot: [-0.75, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.09, 0.48, 5), color: 0xf0f6ff, pos: [0, 3.45, -0.1], rot: [-0.45, 0, 0] },
+      );
+      break;
+    case 'whitePlumeHelm':
+      metal.push({ geo: new THREE.SphereGeometry(0.23, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64), color: 0xc8d2d0, pos: [0, 2.94, 0], keepNormals: true });
+      matte.push(
+        { geo: new THREE.ConeGeometry(0.14, 0.66, 6), color: 0xfafcf8, pos: [0, 3.36, -0.16], rot: [-0.55, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.09, 0.44, 5), color: 0x2f7d5c, pos: [0, 3.28, -0.08], rot: [-0.35, 0, 0] },
+      );
+      break;
+    case 'wolfHelm':
+      metal.push(
+        { geo: new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.66), color: 0x362a2e, pos: [0, 2.94, 0], keepNormals: true },
+        { geo: new THREE.ConeGeometry(0.08, 0.56, 4), color: m.trimHex, pos: [-0.26, 3.22, 0.04], rot: [0, 0, 0.62] },
+        { geo: new THREE.ConeGeometry(0.08, 0.56, 4), color: m.trimHex, pos: [0.26, 3.22, 0.04], rot: [0, 0, -0.62] },
+      );
+      matte.push({ geo: new THREE.ConeGeometry(0.1, 0.52, 5), color: 0xa62626, pos: [0, 3.32, -0.16], rot: [-0.62, 0, 0] });
+      break;
+    case 'scholarCrown':
+      matte.push(
+        { geo: new THREE.CylinderGeometry(0.2, 0.25, 0.42, 7), color: 0x224163, pos: [0, 3.16, 0] },
+        { geo: new THREE.BoxGeometry(0.06, 0.56, 0.08), color: 0xdcc488, pos: [0, 3.04, -0.26], rot: [0.35, 0, 0] },
+      );
+      metal.push({ geo: new THREE.CylinderGeometry(0.22, 0.22, 0.09, 7), color: m.trimHex, pos: [0, 3.06, 0] });
+      break;
+    case 'confucianHat':
+      matte.push(
+        { geo: new THREE.BoxGeometry(0.42, 0.34, 0.4), color: 0x356155, pos: [0, 3.14, 0] },
+        { geo: new THREE.BoxGeometry(0.48, 0.07, 0.46), color: m.trimHex, pos: [0, 3.0, 0] },
+      );
+      break;
+    case 'officialCap':
+      matte.push({ geo: new THREE.CylinderGeometry(0.24, 0.26, 0.34, 8), color: 0x2c241d, pos: [0, 3.12, 0] });
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.68, 0.08, 0.14), color: m.trimHex, pos: [0, 3.14, 0] },
+        { geo: new THREE.BoxGeometry(0.18, 0.18, 0.18), color: 0xffe48c, pos: [0, 3.34, 0.02] },
+      );
+      break;
+    case 'coronet':
+      metal.push(
+        { geo: new THREE.CylinderGeometry(0.2, 0.24, 0.26, 7), color: m.trimHex, pos: [0, 3.1, 0] },
+        { geo: new THREE.BoxGeometry(0.06, 0.38, 0.06), color: 0xf5d678, pos: [0, 3.26, -0.02] },
+      );
+      matte.push({ geo: new THREE.ConeGeometry(0.08, 0.36, 5), color: 0xc2462b, pos: [0, 3.28, -0.18], rot: [-0.7, 0, 0] });
+      break;
+    case 'whiteBrows':
+      matte.push(
+        { geo: new THREE.CylinderGeometry(0.2, 0.24, 0.38, 7), color: 0x4d6b7a, pos: [0, 3.14, 0] },
+        // Signature white eyebrows (白眉)!
+        { geo: new THREE.BoxGeometry(0.14, 0.055, 0.08), color: 0xffffff, pos: [-0.08, 2.91, 0.2], rot: [0, 0, 0.18] },
+        { geo: new THREE.BoxGeometry(0.14, 0.055, 0.08), color: 0xffffff, pos: [0.08, 2.91, 0.2], rot: [0, 0, -0.18] },
+      );
+      metal.push({ geo: new THREE.CylinderGeometry(0.22, 0.22, 0.08, 7), color: m.trimHex, pos: [0, 3.04, 0] });
+      break;
+    case 'eyepatch':
+      metal.push(
+        { geo: new THREE.SphereGeometry(0.23, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64), color: 0x3b444f, pos: [0, 2.94, 0], keepNormals: true },
+        { geo: new THREE.ConeGeometry(0.075, 0.44, 4), color: 0x9eb8d9, pos: [0, 3.26, -0.06], rot: [-0.38, 0, 0] },
+      );
+      break;
+    case 'hornedGoldHelm':
+      metal.push(
+        { geo: new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.66), color: 0xd9a838, pos: [0, 2.94, 0], keepNormals: true },
+        { geo: new THREE.ConeGeometry(0.085, 0.58, 4), color: 0xffe48c, pos: [-0.26, 3.22, 0.04], rot: [0, 0, 0.55] },
+        { geo: new THREE.ConeGeometry(0.085, 0.58, 4), color: 0xffe48c, pos: [0.26, 3.22, 0.04], rot: [0, 0, -0.55] },
+      );
+      matte.push({ geo: new THREE.ConeGeometry(0.095, 0.44, 5), color: 0x9e2422, pos: [0, 3.3, -0.14], rot: [-0.55, 0, 0] });
+      break;
+    case 'redTurban':
+      matte.push(
+        { geo: new THREE.CylinderGeometry(0.225, 0.235, 0.14, 8), color: 0xc92c24, pos: [0, 2.97, 0] },
+        { geo: new THREE.BoxGeometry(0.14, 0.62, 0.06), color: 0xd6362c, pos: [-0.08, 2.86, -0.34], rot: [0.68, 0.1, 0.12] },
+        { geo: new THREE.BoxGeometry(0.12, 0.56, 0.06), color: 0xc22a20, pos: [0.09, 2.88, -0.34], rot: [0.68, -0.1, -0.1] },
+      );
+      break;
+    case 'veteranHelm':
+      metal.push(
+        { geo: new THREE.SphereGeometry(0.235, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64), color: 0x5c808f, pos: [0, 2.94, 0], keepNormals: true },
+        { geo: new THREE.CylinderGeometry(0.24, 0.25, 0.08, 8), color: m.trimHex, pos: [0, 2.96, 0] },
+      );
+      matte.push({ geo: new THREE.ConeGeometry(0.1, 0.46, 5), color: 0xf4eee0, pos: [0, 3.3, -0.15], rot: [-0.6, 0, 0] });
+      break;
+    default:
+      metal.push({ geo: new THREE.CylinderGeometry(0.23, 0.26, 0.26, 7), color: m.trimHex, pos: [0, 3.1, 0] });
+  }
+
+  // Distinct Weapon silhouettes
+  switch (m.weapon) {
+    case 'dragonLance':
+      matte.push(
+        { geo: new THREE.CylinderGeometry(0.044, 0.056, 4.45, 6), color: 0xc8d8e6, pos: [-0.62, 2.34, 1.0], rot: [1.14, 0, -0.03] },
+        { geo: new THREE.ConeGeometry(0.11, 0.34, 5), color: 0x3b8bc4, pos: [-0.66, 2.82, 2.68], rot: [2.75, 0, 0] },
+      );
+      metal.push({ geo: new THREE.ConeGeometry(0.13, 0.92, 4), color: 0xf0f8ff, pos: [-0.68, 3.04, 3.34], rot: [1.14, 0, -0.03] });
+      break;
+    case 'heavySaber':
+      matte.push({ geo: new THREE.CylinderGeometry(0.05, 0.06, 2.9, 6), color: 0x36241d, pos: [-0.62, 2.26, 0.72], rot: [0.96, 0, -0.04] });
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.11, 1.38, 0.44), color: 0xd0d8de, pos: [-0.65, 2.98, 2.02], rot: [0.96, 0, -0.04] },
+        { geo: new THREE.BoxGeometry(0.16, 0.26, 0.32), color: m.trimHex, pos: [-0.63, 2.48, 1.34], rot: [0.96, 0, -0.04] },
+      );
+      break;
+    case 'shieldSpear':
+      matte.push({ geo: new THREE.CylinderGeometry(0.046, 0.055, 4.15, 6), color: 0x5c422c, pos: [-0.6, 2.32, 0.94], rot: [1.1, 0, -0.03] });
+      metal.push(
+        { geo: new THREE.ConeGeometry(0.12, 0.78, 4), color: 0xf2f7f5, pos: [-0.64, 2.96, 2.92], rot: [1.1, 0, -0.03] },
+        { geo: new THREE.CylinderGeometry(0.62, 0.56, 0.12, 8), color: 0x2a6e54, pos: [0.58, 2.18, 0.36], rot: [0.1, 0.25, Math.PI / 2] },
+        { geo: new THREE.CylinderGeometry(0.24, 0.28, 0.14, 8), color: m.trimHex, pos: [0.62, 2.18, 0.38], rot: [0.1, 0.25, Math.PI / 2] },
+      );
+      break;
+    case 'swordFan':
+      // Feather fan (right hand) + scholar sword (left hip)
+      matte.push(
+        { geo: new THREE.ConeGeometry(0.38, 0.72, 6), color: 0xf8fbff, pos: [0.56, 2.52, 0.58], rot: [0.52, 0.12, -0.18], scale: [1.0, 1.0, 0.22] },
+        { geo: new THREE.CylinderGeometry(0.03, 0.035, 0.72, 5), color: 0x3b2d22, pos: [0.52, 2.15, 0.34], rot: [0.52, 0, -0.18] },
+      );
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.08, 1.48, 0.13), color: 0xe6eff5, pos: [-0.54, 2.48, 0.52], rot: [0.92, -0.16, 0] },
+        { geo: new THREE.BoxGeometry(0.22, 0.09, 0.22), color: m.trimHex, pos: [-0.54, 2.08, 0.0], rot: [0.92, -0.16, 0] },
+      );
+      break;
+    case 'scrollFan':
+      matte.push(
+        { geo: new THREE.CylinderGeometry(0.08, 0.08, 0.72, 6), color: 0xe8d08e, pos: [-0.5, 2.38, 0.44], rot: [0.7, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.34, 0.64, 6), color: 0xebd088, pos: [0.54, 2.48, 0.52], rot: [0.55, 0.1, -0.15], scale: [1, 1, 0.22] },
+      );
+      break;
+    case 'jadeTablet':
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.14, 0.92, 0.28), color: 0x9ef0d2, pos: [0.52, 2.48, 0.56], rot: [0.22, 0, -0.12] },
+        { geo: new THREE.BoxGeometry(0.18, 0.12, 0.32), color: m.trimHex, pos: [0.52, 2.08, 0.48] },
+      );
+      break;
+    case 'ringFan':
+      matte.push(
+        { geo: new THREE.ConeGeometry(0.36, 0.68, 6), color: 0xf4a259, pos: [0.55, 2.5, 0.54], rot: [0.5, 0.12, -0.16], scale: [1, 1, 0.22] },
+        { geo: new THREE.CylinderGeometry(0.035, 0.04, 1.55, 5), color: 0x7a4224, pos: [-0.52, 2.44, 0.46], rot: [0.75, 0, 0] },
+      );
+      metal.push({ geo: new THREE.ConeGeometry(0.1, 0.28, 4), color: 0xffe48c, pos: [-0.52, 2.98, 1.0], rot: [0.75, 0, 0] });
+      break;
+    case 'whiteFan':
+      matte.push(
+        { geo: new THREE.ConeGeometry(0.46, 0.88, 7), color: 0xffffff, pos: [0.56, 2.58, 0.56], rot: [0.46, 0.14, -0.16], scale: [1, 1, 0.22] },
+        { geo: new THREE.CylinderGeometry(0.03, 0.035, 0.72, 5), color: 0xd9b86c, pos: [0.52, 2.12, 0.32], rot: [0.46, 0, -0.16] },
+      );
+      break;
+    case 'wolfSpear':
+      matte.push({ geo: new THREE.CylinderGeometry(0.052, 0.064, 4.35, 6), color: 0x2c282a, pos: [-0.66, 2.38, 0.98], rot: [1.06, 0, -0.04] });
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.16, 0.34, 0.32), color: 0xbecad6, pos: [-0.69, 2.94, 2.45], rot: [1.06, 0, -0.04] },
+        { geo: new THREE.ConeGeometry(0.14, 0.88, 4), color: 0xe6eff5, pos: [-0.71, 3.24, 3.12], rot: [1.06, 0, -0.04] },
+      );
+      break;
+    case 'goldBlade':
+      matte.push({ geo: new THREE.CylinderGeometry(0.052, 0.062, 4.05, 6), color: 0x42301f, pos: [-0.66, 2.34, 0.96], rot: [1.02, 0, -0.04] });
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.1, 1.32, 0.48), color: 0xf7d87c, pos: [-0.7, 3.18, 2.66], rot: [1.02, 0, -0.04] },
+        { geo: new THREE.ConeGeometry(0.2, 0.62, 4), color: 0xfff3c4, pos: [-0.72, 3.6, 3.28], rot: [1.02, 0, -0.04] },
+      );
+      break;
+    case 'gudingBlade':
+      metal.push(
+        { geo: new THREE.BoxGeometry(0.09, 1.62, 0.24), color: 0xe8eff2, pos: [-0.58, 2.62, 0.72], rot: [0.88, -0.14, 0] },
+        { geo: new THREE.BoxGeometry(0.26, 0.14, 0.28), color: m.trimHex, pos: [-0.58, 2.14, 0.1], rot: [0.88, -0.14, 0] },
+      );
+      break;
+    case 'greatBow':
+      // Oversized gilded Han composite warbow + quiver
+      matte.push(
+        { geo: new THREE.BoxGeometry(0.09, 0.96, 0.11), color: 0x5c361d, pos: [0.56, 2.34, 0.62], rot: [0.1, 0, 0] },
+        { geo: new THREE.CylinderGeometry(0.16, 0.12, 0.88, 6), color: 0x6b472a, pos: [0.24, 2.38, -0.44], rot: [0.22, 0, -0.25] },
+      );
+      metal.push(
+        { geo: new THREE.CylinderGeometry(0.045, 0.055, 0.86, 6), color: m.trimHex, pos: [0.56, 3.06, 0.44], rot: [-0.62, 0, 0] },
+        { geo: new THREE.CylinderGeometry(0.045, 0.055, 0.86, 6), color: m.trimHex, pos: [0.56, 1.62, 0.44], rot: [0.62, 0, 0] },
+        { geo: new THREE.BoxGeometry(0.03, 1.85, 0.03), color: 0xfff3d1, pos: [0.56, 2.34, 0.14] },
+      );
+      break;
+    default:
+      metal.push({ geo: new THREE.BoxGeometry(0.09, 1.45, 0.14), color: 0xeaf0f5, pos: [-0.56, 2.58, 0.6], rot: [0.95, 0, 0] });
+  }
+
+  return { matteGeo: mergeColoredParts(matte), metalGeo: mergeColoredParts(metal) };
+}
+
+const miniOfficerGeoCache = new Map();
+export function createMiniOfficerGeometry(officerKey) {
+  if (miniOfficerGeoCache.has(officerKey)) return miniOfficerGeoCache.get(officerKey);
+  const parts = createOfficerParts(officerKey);
+  const merged = mergeTwoColoredGeometries(parts.matteGeo, parts.metalGeo);
+  miniOfficerGeoCache.set(officerKey, merged);
+  return merged;
 }
 
 export function createFireOrbGeometry() {

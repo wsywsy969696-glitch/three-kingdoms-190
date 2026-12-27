@@ -1,4 +1,5 @@
 import { ALL_SETTLEMENTS, FACTIONS, generateChinaGrid, TERRAIN_META } from './chinaData.js';
+import { OFFICERS, resolveOfficerKeyByName, SPY_CONFIG, STRATEGIC_SCHEMES } from '../config.js';
 import {
   computeReachableHexes,
   getHexNeighbors,
@@ -65,6 +66,7 @@ export function mapHexToBattleTerrain(terrain) {
 
 export function createWorldSimulation(onEvent = () => {}) {
   let nextArmyId = 1;
+  let nextSpyId = 1;
 
   const sim = {
     grid: generateChinaGrid(),
@@ -74,6 +76,10 @@ export function createWorldSimulation(onEvent = () => {}) {
     settlementMap: new Map(),
     armies: [],
     wanderingPool: [],
+    availableSpies: 1,
+    spies: [],
+    spyOpsDone: 0,
+    schemesDone: 0,
     chronicle: [],
     floatEvents: [],
 
@@ -120,6 +126,22 @@ export function createWorldSimulation(onEvent = () => {}) {
 
     getFaction(id) {
       return this.factions[id] || FACTIONS.neutral;
+    },
+
+    getSpyAtCity(cityId) {
+      return this.spies.find((s) => s.cityId === cityId) || null;
+    },
+
+    getCityIntelLevel(cityId) {
+      const city = this.getSettlement(cityId);
+      if (!city) return 0;
+      if (city.faction === 'liuBei') return 3;
+      const spy = this.getSpyAtCity(cityId);
+      return spy ? spy.level : 0;
+    },
+
+    getTotalSpiesCount() {
+      return this.availableSpies + this.spies.length;
     },
 
     getCityIncomePreview(city) {
@@ -201,6 +223,8 @@ export function createWorldSimulation(onEvent = () => {}) {
         pol,
         cha,
         atkBonus,
+        confusedTurns: 0,
+        moralePenalty: 0,
         col,
         row,
         visualX: wp.x,
@@ -219,7 +243,12 @@ export function createWorldSimulation(onEvent = () => {}) {
 
     reset() {
       nextArmyId = 1;
+      nextSpyId = 1;
       this.turn = 1;
+      this.availableSpies = 1;
+      this.spies = [];
+      this.spyOpsDone = 0;
+      this.schemesDone = 0;
       this.factions = {};
       for (const [id, f] of Object.entries(FACTIONS)) {
         this.factions[id] = {
@@ -235,9 +264,14 @@ export function createWorldSimulation(onEvent = () => {}) {
         const isPingyuan = s.id === 'pingyuan';
         return {
           ...s,
+          bossKey: s.bossKey || resolveOfficerKeyByName(s.bossName),
           maxDefense: s.defense,
           will: s.faction === 'dongZhuo' ? 88 : 80,
           order: isPingyuan ? 88 : 80,
+          sabotagedTurns: 0,
+          gateOpenedTurns: 0,
+          rumorTurns: 0,
+          enemySpyPresent: false,
           facilities: isPingyuan
             ? { market: 1, farm: 1, barracks: 1, smithy: 0, stable: 1, walls: 0 }
             : { market: s.size === 'capital' ? 2 : 1, farm: 1, barracks: 1, smithy: 0, stable: 0, walls: 0 },
@@ -281,20 +315,20 @@ export function createWorldSimulation(onEvent = () => {}) {
         cha: 99,
       });
 
-      // Iconic AD 190 rival field armies across varied terrains (plain/forest/ford/desert!)
-      this.spawnArmy({ faction: 'dongZhuo', officerKey: 'huaXiong', officerName: '华雄', char: '华', unitType: 'Cavalry', troops: 5500, col: 20, row: 12, war: 92, lead: 86 });
-      this.spawnArmy({ faction: 'dongZhuo', officerKey: 'luBu', officerName: '吕布', char: '吕', unitType: 'Cavalry', troops: 7200, col: 18, row: 12, war: 100, lead: 90 });
-      this.spawnArmy({ faction: 'caoCao', officerName: '夏侯惇', char: '曹', unitType: 'Cavalry', troops: 5200, col: 21, row: 12, war: 90, lead: 84 });
-      this.spawnArmy({ faction: 'yuanShao', officerName: '颜良', char: '袁', unitType: 'Infantry', troops: 6200, col: 25, row: 8, war: 93, lead: 86 });
-      this.spawnArmy({ faction: 'sunJian', officerName: '孙坚', char: '孙', unitType: 'Infantry', troops: 5800, col: 20, row: 23, war: 91, lead: 92 });
-      this.spawnArmy({ faction: 'liuBiao', officerName: '黄忠', char: '表', unitType: 'Archer', troops: 5000, col: 17, row: 17, war: 93, lead: 86 });
-      this.spawnArmy({ faction: 'gongsunZan', officerName: '赵云', char: '公', unitType: 'Cavalry', troops: 5200, col: 24, row: 6, war: 96, lead: 91 });
+      // Iconic AD 190 rival field armies with bespoke 3D models & officer keys!
+      this.spawnArmy({ faction: 'dongZhuo', officerKey: 'huaXiong', officerName: '华雄', char: '华', unitType: 'Cavalry', troops: 5500, col: 20, row: 12, war: 92, lead: 86, int: 54 });
+      this.spawnArmy({ faction: 'dongZhuo', officerKey: 'luBu', officerName: '吕布', char: '吕', unitType: 'Cavalry', troops: 7200, col: 18, row: 12, war: 100, lead: 90, int: 26 });
+      this.spawnArmy({ faction: 'caoCao', officerKey: 'xiahouDun', officerName: '夏侯惇', char: '曹', unitType: 'Cavalry', troops: 5200, col: 21, row: 12, war: 90, lead: 84, int: 58 });
+      this.spawnArmy({ faction: 'yuanShao', officerKey: 'yanLiang', officerName: '颜良', char: '袁', unitType: 'Infantry', troops: 6200, col: 25, row: 8, war: 93, lead: 86, int: 42 });
+      this.spawnArmy({ faction: 'sunJian', officerKey: 'sunJian', officerName: '孙坚', char: '孙', unitType: 'Infantry', troops: 5800, col: 20, row: 23, war: 91, lead: 92, int: 72 });
+      this.spawnArmy({ faction: 'liuBiao', officerKey: 'huangZhong', officerName: '黄忠', char: '表', unitType: 'Archer', troops: 5000, col: 17, row: 17, war: 93, lead: 86, int: 62 });
+      this.spawnArmy({ faction: 'gongsunZan', officerKey: 'zhaoYun', officerName: '赵云', char: '公', unitType: 'Cavalry', troops: 5200, col: 24, row: 6, war: 96, lead: 91, int: 76 });
 
       this.selectedArmyId = liuArmy.id;
       this.selectedCityId = null;
       this.selectedHex = { col: liuArmy.col, row: liuArmy.row };
       this.recomputeReachable();
-      this.addChronicle('初平元年1月上旬：可指挥刘备军出征遇敌触发多地形3D战斗，或点击回城休整/建设平原内政！');
+      this.addChronicle('初平元年1月上旬：可施展【计策】与【细作】，或率个性名将出征多地形3D战场！');
     },
 
     recomputeReachable() {
@@ -837,28 +871,392 @@ export function createWorldSimulation(onEvent = () => {}) {
       return true;
     },
 
+    // ---------- Espionage (间谍/细作) System APIs ----------
+    recruitSpy() {
+      const f = this.factions.liuBei;
+      if (this.getTotalSpiesCount() >= SPY_CONFIG.maxSpies) {
+        this.emit('toast', { text: `密探编制已满（上限 ${SPY_CONFIG.maxSpies} 名）！`, tone: 'info' });
+        return false;
+      }
+      if (f.gold < SPY_CONFIG.recruitCost) {
+        this.emit('toast', { text: `金库不足（招募细作需 ${SPY_CONFIG.recruitCost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= SPY_CONFIG.recruitCost;
+      this.availableSpies += 1;
+      this.addChronicle(`密阁招募精锐细作 1 名（可用待命 ${this.availableSpies} 名）。`);
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    deployOrDeepenSpy(cityId) {
+      const city = this.getSettlement(cityId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction === 'liuBei' || city.faction === 'neutral') return false;
+      const existing = this.getSpyAtCity(cityId);
+
+      if (!existing) {
+        if (this.availableSpies <= 0) {
+          this.emit('toast', { text: '暂无待命细作，请先在密阁招募！', tone: 'warn' });
+          return false;
+        }
+        const cost = SPY_CONFIG.deployCosts[0];
+        if (f.gold < cost) {
+          this.emit('toast', { text: `金库不足（潜入需 ${cost} 金）！`, tone: 'warn' });
+          return false;
+        }
+        f.gold -= cost;
+        this.availableSpies -= 1;
+        this.spies.push({ id: nextSpyId++, cityId, level: 1, cover: 85, turnsActive: 0 });
+        this.spyOpsDone += 1;
+        this.spawnFloat(city.col, city.row, '细作潜伏 Lv.1', '#d98cff');
+        this.addChronicle(`密探成功潜入【${city.name}】，建立 Lv.1 情报网（已揭露守军虚实）！`);
+      } else {
+        if (existing.level >= 3) {
+          this.emit('toast', { text: `【${city.name}】情报网已达最高 Lv.3！`, tone: 'info' });
+          return false;
+        }
+        const cost = SPY_CONFIG.deployCosts[existing.level] || 300;
+        if (f.gold < cost) {
+          this.emit('toast', { text: `金库不足（加深情报网需 ${cost} 金）！`, tone: 'warn' });
+          return false;
+        }
+        f.gold -= cost;
+        existing.level += 1;
+        existing.cover = Math.min(100, existing.cover + 20);
+        this.spyOpsDone += 1;
+        this.spawnFloat(city.col, city.row, `情报网 Lv.${existing.level}`, '#d98cff');
+        this.addChronicle(`【${city.name}】细作情报网升至 Lv.${existing.level}（隐蔽 ${existing.cover}%）！`);
+      }
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    spyStealResources(cityId) {
+      const city = this.getSettlement(cityId);
+      const spy = this.getSpyAtCity(cityId);
+      const f = this.factions.liuBei;
+      if (!city || !spy) return false;
+      if (f.gold < SPY_CONFIG.stealCost) {
+        this.emit('toast', { text: `金库不足（窃资需 ${SPY_CONFIG.stealCost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= SPY_CONFIG.stealCost;
+      const goldGain = 220 + spy.level * 110;
+      const foodGain = 700 + spy.level * 380;
+      f.gold += goldGain;
+      f.food += foodGain;
+      spy.cover = Math.max(8, spy.cover - 14);
+      this.spyOpsDone += 1;
+      this.spawnFloat(city.col, city.row, `窃取 金+${goldGain}`, '#ffe280');
+      this.addChronicle(`【${city.name}】细作窃取军资：金 +${goldGain}、粮 +${foodGain}（隐蔽 ${spy.cover}%）。`);
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    spySabotageCity(cityId) {
+      const city = this.getSettlement(cityId);
+      const spy = this.getSpyAtCity(cityId);
+      const f = this.factions.liuBei;
+      if (!city || !spy) return false;
+      if (f.gold < SPY_CONFIG.sabotageCost) {
+        this.emit('toast', { text: `金库不足（潜伏破坏需 ${SPY_CONFIG.sabotageCost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= SPY_CONFIG.sabotageCost;
+      const defDrop = 280 + spy.level * 150;
+      const troopDrop = 350 + spy.level * 220;
+      city.defense = Math.max(200, city.defense - defDrop);
+      city.troops = Math.max(500, city.troops - troopDrop);
+      city.sabotagedTurns = Math.max(city.sabotagedTurns, 3);
+      spy.cover = Math.max(8, spy.cover - 20);
+      this.spyOpsDone += 1;
+      this.spawnFloat(city.col, city.row, `破坏防-${defDrop}`, '#ff8c69');
+      this.addChronicle(`【${city.name}】细作夜焚武库：城防 -${defDrop}、守兵 -${troopDrop}（隐蔽 ${spy.cover}%）！`);
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    spySubvertCity(cityId) {
+      const city = this.getSettlement(cityId);
+      const spy = this.getSpyAtCity(cityId);
+      const f = this.factions.liuBei;
+      if (!city || !spy) return false;
+      if (spy.level < 2) {
+        this.emit('toast', { text: '策反内应需情报网达到 Lv.2 以上！', tone: 'warn' });
+        return false;
+      }
+      if (f.gold < SPY_CONFIG.subvertCost) {
+        this.emit('toast', { text: `金库不足（策反需 ${SPY_CONFIG.subvertCost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= SPY_CONFIG.subvertCost;
+      city.order = Math.max(20, (city.order ?? 80) - 24);
+      city.will = Math.max(20, city.will - 22);
+      city.troops = Math.max(400, Math.round(city.troops * 0.82));
+      city.gateOpenedTurns = Math.max(city.gateOpenedTurns, 3);
+      spy.cover = Math.max(6, spy.cover - 28);
+      this.spyOpsDone += 1;
+
+      if (city.troops <= 1200 && city.order <= 40) {
+        this.spies = this.spies.filter((s) => s.id !== spy.id);
+        this.availableSpies += 1;
+        this.captureSettlement(city, 'liuBei', `【${city.name}】内应献城投降！细作功成归队！`);
+        this.emit('victoryChime', {});
+      } else {
+        this.spawnFloat(city.col, city.row, '内应已就绪!', '#ffe27a');
+        this.addChronicle(`【${city.name}】策反守门校尉！3D攻城城门耐久减半、治安降至 ${city.order}！`);
+        this.emit('spy', {});
+      }
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    spyRestCover(cityId) {
+      const spy = this.getSpyAtCity(cityId);
+      const city = this.getSettlement(cityId);
+      if (!spy || !city) return false;
+      spy.cover = Math.min(100, spy.cover + 30);
+      this.addChronicle(`【${city.name}】细作蛰伏隐蔽，隐蔽度恢复至 ${spy.cover}%。`);
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    recallSpy(cityId) {
+      const spy = this.getSpyAtCity(cityId);
+      const city = this.getSettlement(cityId);
+      if (!spy || !city) return false;
+      this.spies = this.spies.filter((s) => s.id !== spy.id);
+      this.availableSpies += 1;
+      this.addChronicle(`自【${city.name}】撤回细作（待命 ${this.availableSpies} 名）。`);
+      this.emit('spy', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    counterEspionage(cityId) {
+      const city = this.getSettlement(cityId);
+      const f = this.factions.liuBei;
+      if (!city || city.faction !== 'liuBei') return false;
+      if (f.gold < SPY_CONFIG.counterCost) {
+        this.emit('toast', { text: `金库不足（反间清查需 ${SPY_CONFIG.counterCost} 金）！`, tone: 'warn' });
+        return false;
+      }
+      f.gold -= SPY_CONFIG.counterCost;
+      if (city.enemySpyPresent) {
+        city.enemySpyPresent = false;
+        city.order = Math.min(100, (city.order ?? 80) + 10);
+        f.gold += 160;
+        this.spawnFloat(city.col, city.row, '捕获敌谍 +160金', '#7ff2be');
+        this.addChronicle(`【${city.name}】反间大获全胜，捕获敌军细作并缴获密金 160！`);
+      } else {
+        city.order = Math.min(100, (city.order ?? 80) + 6);
+        this.addChronicle(`【${city.name}】完成防谍清查，未发现敌探，治安提升至 ${city.order}。`);
+      }
+      this.spyOpsDone += 1;
+      this.emit('rally', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
+    // ---------- Grand Map Strategic Schemes (军师计策) APIs ----------
+    getAvailableSchemeOfficers() {
+      const list = [];
+      const seen = new Set();
+      for (const s of this.settlements) {
+        if (s.faction !== 'liuBei') continue;
+        for (const o of s.officers || []) {
+          if (!seen.has(o.key)) {
+            seen.add(o.key);
+            list.push({ ...o, loc: s.name });
+          }
+        }
+      }
+      for (const a of this.armies) {
+        if (a.faction !== 'liuBei' || a.troops <= 0 || !a.officerKey || seen.has(a.officerKey)) continue;
+        seen.add(a.officerKey);
+        list.push({
+          key: a.officerKey,
+          name: a.officerName,
+          int: a.int || 65,
+          war: a.war || 70,
+          loc: `行军(${a.col},${a.row})`,
+        });
+      }
+      return list.sort((a, b) => (b.int || 60) - (a.int || 60));
+    },
+
+    getSchemeChance(schemeId, officer, targetKind, targetId) {
+      const offInt = officer?.int ?? 70;
+      let defInt = 55;
+      let spyBonus = 0;
+      if (targetKind === 'city') {
+        const city = this.getSettlement(targetId);
+        if (city) {
+          defInt = OFFICERS[city.bossKey]?.int ?? 54;
+          spyBonus = this.getCityIntelLevel(city.id) * 10;
+        }
+      } else {
+        const army = this.getArmy(targetId);
+        if (army) defInt = army.int ?? OFFICERS[army.officerKey]?.int ?? 52;
+      }
+      const base = schemeId === 'openGate' ? 68 : 66;
+      return Math.max(45, Math.min(97, Math.round(base + (offInt - defInt) * 0.55 + spyBonus)));
+    },
+
+    executeStrategicScheme(schemeId, officerKey, targetKind, targetId) {
+      const scheme = STRATEGIC_SCHEMES[schemeId];
+      const f = this.factions.liuBei;
+      if (!scheme) return false;
+      if (f.gold < scheme.cost) {
+        this.emit('toast', { text: `金库不足（${scheme.name}需 ${scheme.cost} 金）！`, tone: 'warn' });
+        return false;
+      }
+
+      const officers = this.getAvailableSchemeOfficers();
+      const off = officers.find((o) => o.key === officerKey) || officers[0] || { key: 'liuBei', name: '刘备', int: 76 };
+
+      if (scheme.target === 'city') {
+        const city = this.getSettlement(targetId);
+        if (!city || city.faction === 'liuBei' || city.faction === 'neutral') return false;
+        const spyLv = this.getCityIntelLevel(city.id);
+        if (scheme.requiresSpyLv && spyLv < scheme.requiresSpyLv) {
+          this.emit('toast', { text: `【${scheme.name}】需先在${city.name}潜伏 Lv.${scheme.requiresSpyLv} 细作！`, tone: 'warn' });
+          return false;
+        }
+        f.gold -= scheme.cost;
+        const chance = this.getSchemeChance(schemeId, off, 'city', city.id);
+        const ok = Math.random() * 100 < chance;
+        this.schemesDone += 1;
+
+        if (!ok) {
+          this.spawnFloat(city.col, city.row, `${scheme.name}未遂`, '#ccc4b2');
+          this.addChronicle(`${off.name}对【${city.name}】施展${scheme.name}被识破（成功率 ${chance}%）。`);
+          this.emit('scheme', {});
+          this.emit('stateChange', {});
+          return false;
+        }
+
+        if (schemeId === 'arson') {
+          const defDmg = 450 + Math.round((off.int || 70) * 2.5);
+          const trDmg = 420 + Math.round((off.int || 70) * 5);
+          city.defense = Math.max(200, city.defense - defDmg);
+          city.troops = Math.max(400, city.troops - trDmg);
+          city.order = Math.max(25, (city.order ?? 80) - 10);
+          city.sabotagedTurns = Math.max(city.sabotagedTurns, 2);
+          this.spawnFloat(city.col, city.row, `火攻 防-${defDmg}`, '#ff7b3b');
+          this.addChronicle(`${off.name}施展【火攻焚城】焚毁【${city.name}】城防 ${defDmg}、守兵 ${trDmg}！`);
+        } else if (schemeId === 'rumor') {
+          city.order = Math.max(20, (city.order ?? 80) - 22);
+          city.will = Math.max(20, city.will - 25);
+          city.rumorTurns = Math.max(city.rumorTurns, 3);
+          let riotNote = '';
+          if (city.order <= 42) {
+            const riotLoss = Math.round(city.troops * 0.14);
+            city.troops = Math.max(400, city.troops - riotLoss);
+            riotNote = `，引发民变折损 ${riotLoss} 兵`;
+          }
+          this.spawnFloat(city.col, city.row, `流言 治安${city.order}`, '#c99eff');
+          this.addChronicle(`${off.name}散布流言动摇【${city.name}】，治安降至 ${city.order}${riotNote}！`);
+        } else if (schemeId === 'openGate') {
+          const cut = Math.round(city.defense * 0.45);
+          city.defense = Math.max(200, city.defense - cut);
+          city.gateOpenedTurns = Math.max(city.gateOpenedTurns, 3);
+          this.spawnFloat(city.col, city.row, `内应 城防-${cut}`, '#ffe27a');
+          this.addChronicle(`${off.name}联手城内细作达成【内应破门】！【${city.name}】城防 -${cut}，3D攻城城门耐久减半！`);
+        }
+        this.emit('scheme', {});
+        this.emit('stateChange', {});
+        return true;
+      }
+
+      // Target is enemy field army
+      const army = this.getArmy(targetId);
+      if (!army || army.faction === 'liuBei') return false;
+      f.gold -= scheme.cost;
+      const chance = this.getSchemeChance(schemeId, off, 'army', army.id);
+      const ok = Math.random() * 100 < chance;
+      this.schemesDone += 1;
+
+      if (!ok) {
+        this.spawnFloat(army.col, army.row, `${scheme.name}识破`, '#ccc4b2');
+        this.addChronicle(`${off.name}对${army.officerName}军施展${scheme.name}未能奏效（成功率 ${chance}%）。`);
+        this.emit('scheme', {});
+        this.emit('stateChange', {});
+        return false;
+      }
+
+      if (schemeId === 'discordArmy') {
+        const desert = Math.round(army.troops * 0.18);
+        army.troops = Math.max(500, army.troops - desert);
+        army.confusedTurns = Math.max(army.confusedTurns, 2);
+        army.moralePenalty = Math.max(army.moralePenalty || 0, 25);
+        army.will = Math.max(15, army.will - 25);
+        this.spawnFloat(army.col, army.row, `离间 混乱逃${desert}`, '#ff80b5');
+        this.addChronicle(`${off.name}施展【离间敌军】！${army.officerName}军混乱 2 旬停滞并逃兵 ${desert}！`);
+      } else if (schemeId === 'lureArmy') {
+        const allyRef = this.armies.find((a) => a.faction === 'liuBei') || this.getSettlement('pingyuan');
+        for (let step = 0; step < 2; step++) {
+          const nbs = getHexNeighbors(army.col, army.row).filter((nb) => {
+            const cell = this.grid.cellMap.get(hexKey(nb.col, nb.row));
+            return cell && cell.passable && !this.getArmyAt(nb.col, nb.row) && !this.getSettlementAt(nb.col, nb.row);
+          });
+          if (nbs.length === 0) break;
+          nbs.sort((p, q) => hexDistance(q, allyRef) - hexDistance(p, allyRef));
+          army.col = nbs[0].col;
+          army.row = nbs[0].row;
+          const wp = hexToWorld(army.col, army.row);
+          army.visualX = wp.x;
+          army.visualZ = wp.z;
+        }
+        army.mp = 0;
+        this.spawnFloat(army.col, army.row, '伪报诱退!', '#7cd6ff');
+        this.addChronicle(`${off.name}施展【伪报调虎】，诱使${army.officerName}军后撤并清空行动力！`);
+      }
+      this.recomputeReachable();
+      this.emit('scheme', {});
+      this.emit('stateChange', {});
+      return true;
+    },
+
     // ---------- 3D Battle Context Builders (Siege + 4 Field Terrains!) ----------
     build3DBattleContext(armyId, cityId) {
       const army = this.getArmy(armyId);
       const city = this.getSettlement(cityId);
       if (!army || !city) return null;
-      const isLuBu = city.bossKey === 'luBu' || city.id === 'luoyang';
-      const isHuaXiong = city.bossKey === 'huaXiong' || city.id === 'hulao';
+      const bossKey = city.bossKey || resolveOfficerKeyByName(city.bossName);
+      const spyLv = this.getCityIntelLevel(city.id);
+      const gateHpMult = city.gateOpenedTurns > 0 ? 0.52 : spyLv >= 3 ? 0.7 : city.sabotagedTurns > 0 ? 0.85 : 1.0;
+      const enemyWillPenalty = (city.rumorTurns > 0 ? 18 : 0) + (spyLv >= 2 ? 10 : 0);
+      const notes = [];
+      if (city.gateOpenedTurns > 0) notes.push('内应破门(城门减半)');
+      else if (spyLv >= 3) notes.push('深层细作(城门-30%)');
+      if (enemyWillPenalty > 0) notes.push(`敌气-${enemyWillPenalty}`);
+
       return {
         kind: 'city',
         battleTerrain: 'siege',
         cityId: city.id,
         cityName: city.name,
         plaque: city.size === 'pass' ? `${city.name}` : `${city.name}雄关`,
-        bossKey: isLuBu ? 'luBu' : 'huaXiong',
-        bossName: city.bossName || (isLuBu ? '吕布' : '华雄'),
-        bossChar: isLuBu ? '吕' : isHuaXiong ? '华' : this.getFaction(city.faction).char,
+        allyOfficerKey: army.officerKey || 'liuBei',
+        bossKey,
+        bossName: city.bossName || OFFICERS[bossKey]?.name || '华雄',
+        bossChar: OFFICERS[bossKey]?.char || this.getFaction(city.faction).char,
         factionName: this.getFaction(city.faction).name,
         allyArmyId: army.id,
         allyUnitType: army.unitType,
         allyTroops: army.troops,
         enemyTroops: city.troops,
-        stageIndex: isLuBu ? 1 : 0,
+        gateHpMult,
+        enemyWillPenalty,
+        intelBonusNote: notes.join(' · '),
+        stageIndex: bossKey === 'luBu' || city.id === 'luoyang' ? 1 : 0,
       };
     },
 
@@ -869,7 +1267,8 @@ export function createWorldSimulation(onEvent = () => {}) {
       const tCell = this.grid.cellMap.get(hexKey(enemy.col, enemy.row));
       const battleTerrain = mapHexToBattleTerrain(tCell?.terrain);
       const tName = { plain: '平原', forest: '密林', ford: '渡口', desert: '戈壁' }[battleTerrain] || '平原';
-      const isLuBu = enemy.officerKey === 'luBu';
+      const bossKey = enemy.officerKey || resolveOfficerKeyByName(enemy.officerName);
+      const enemyWillPenalty = (enemy.confusedTurns > 0 ? 25 : 0) + (enemy.moralePenalty || 0);
       return {
         kind: 'army',
         battleTerrain,
@@ -877,7 +1276,8 @@ export function createWorldSimulation(onEvent = () => {}) {
         cityId: null,
         cityName: `${tName}遭遇战`,
         plaque: `${tName}战场`,
-        bossKey: isLuBu ? 'luBu' : 'huaXiong',
+        allyOfficerKey: army.officerKey || 'liuBei',
+        bossKey,
         bossName: enemy.officerName,
         bossChar: enemy.char,
         factionName: this.getFaction(enemy.faction).name,
@@ -886,7 +1286,10 @@ export function createWorldSimulation(onEvent = () => {}) {
         allyUnitType: army.unitType,
         allyTroops: army.troops,
         enemyTroops: enemy.troops,
-        stageIndex: isLuBu ? 1 : 0,
+        gateHpMult: 1.0,
+        enemyWillPenalty,
+        intelBonusNote: enemyWillPenalty > 0 ? `离间动摇(敌气-${enemyWillPenalty})` : '',
+        stageIndex: bossKey === 'luBu' ? 1 : 0,
       };
     },
 
@@ -922,6 +1325,7 @@ export function createWorldSimulation(onEvent = () => {}) {
             army.will = 100;
             army.mp = 0;
           }
+          this.spies = this.spies.filter((s) => s.cityId !== city.id);
           this.captureSettlement(city, 'liuBei', `亲率大军攻破【${city.name}】！缴获金 680、粮 2800！`);
         } else if (army) {
           army.troops = Math.max(800, Math.round(army.troops * Math.max(0.4, allySurviveRatio)));
@@ -940,8 +1344,11 @@ export function createWorldSimulation(onEvent = () => {}) {
       this.turn += 1;
       this.pendingEngage = null;
 
-      // 1) Facility & order-scaled income per city + auto repair/recruit
+      // 1) Facility & order-scaled income per city + auto repair/recruit + debuff decay
       for (const s of this.settlements) {
+        if (s.sabotagedTurns > 0) s.sabotagedTurns -= 1;
+        if (s.gateOpenedTurns > 0) s.gateOpenedTurns -= 1;
+        if (s.rumorTurns > 0) s.rumorTurns -= 1;
         if (s.faction === 'neutral') continue;
         const f = this.factions[s.faction];
         if (!f) continue;
@@ -955,18 +1362,50 @@ export function createWorldSimulation(onEvent = () => {}) {
         for (const o of s.officers || []) o.stamina = 100;
       }
 
-      // 2) Restore MP for all armies
+      // 1b) Tick player spy networks (passive intel gold at Lv.2+, slight cover decay, exposure risk)
+      let spyGoldTotal = 0;
+      const survivingSpies = [];
+      for (const spy of this.spies) {
+        spy.turnsActive += 1;
+        spy.cover = Math.max(0, spy.cover - 5);
+        if (spy.level >= 2) spyGoldTotal += spy.level * 45;
+        const targetCity = this.getSettlement(spy.cityId);
+        if (!targetCity || targetCity.faction === 'liuBei') {
+          this.availableSpies += 1;
+          continue;
+        }
+        if (spy.cover <= 10 && Math.random() < 0.45) {
+          this.addChronicle(`警戒！【${targetCity.name}】细作暴露失联，请加强反间与隐蔽。`);
+          continue;
+        }
+        survivingSpies.push(spy);
+      }
+      this.spies = survivingSpies;
+      if (spyGoldTotal > 0) this.factions.liuBei.gold += spyGoldTotal;
+
+      // Occasional enemy spy infiltration against player city after turn 2
+      if (this.turn >= 3 && Math.random() < 0.18) {
+        const playerCities = this.settlements.filter((s) => s.faction === 'liuBei' && !s.enemySpyPresent);
+        if (playerCities.length > 0) {
+          const pick = playerCities[Math.floor(Math.random() * playerCities.length)];
+          pick.enemySpyPresent = true;
+          this.addChronicle(`密报：疑有敌国细作潜入【${pick.name}】，速行【反间清查】！`);
+        }
+      }
+
+      // 2) Restore MP for all armies + tick confusion
       for (const a of this.armies) {
         if (a.troops <= 0) continue;
         a.mp = a.maxMp;
         a.will = Math.min(100, a.will + 4);
+        if (a.confusedTurns > 0) a.confusedTurns -= 1;
       }
 
-      // 3) Lightweight active warlord AI
+      // 3) Lightweight active warlord AI (confused armies cannot march!)
       const aiEvents = [];
       const activeFactions = ['dongZhuo', 'caoCao', 'yuanShao', 'sunJian', 'liuBiao', 'gongsunZan'];
       for (const fId of activeFactions) {
-        const aiArmies = this.armies.filter((a) => a.faction === fId && a.troops > 0);
+        const aiArmies = this.armies.filter((a) => a.faction === fId && a.troops > 0 && !(a.confusedTurns > 0));
         for (const a of aiArmies) {
           if (Math.random() > 0.55) continue;
           const nbs = getHexNeighbors(a.col, a.row);
@@ -1003,7 +1442,8 @@ export function createWorldSimulation(onEvent = () => {}) {
       }
 
       const dateStr = formatTurnDate(this.turn);
-      const summary = aiEvents.length > 0 ? `${dateStr} · 钱粮已收，${aiEvents.slice(0, 2).join('、')}。` : `${dateStr} · 诸城按设施结算钱粮，三军行动力回满！`;
+      const spyNote = spyGoldTotal > 0 ? `，细作密报进金 ${spyGoldTotal}` : '';
+      const summary = aiEvents.length > 0 ? `${dateStr} · 钱粮已收${spyNote}，${aiEvents.slice(0, 2).join('、')}。` : `${dateStr} · 诸城按设施结算钱粮${spyNote}，三军行动力回满！`;
       this.addChronicle(summary);
       this.emit('drum', {});
       this.recomputeReachable();

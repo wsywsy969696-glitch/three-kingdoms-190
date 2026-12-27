@@ -130,6 +130,17 @@ export function createAudio() {
       playTone(440.0, 440.0, 0.35, 'triangle', 0.1, 0.28);
       playTone(587.33, 587.33, 0.75, 'triangle', 0.11, 0.42);
     },
+    playScheme() {
+      if (!throttled('scheme', 220)) return;
+      playTone(392.0, 523.25, 0.28, 'sine', 0.075, 0);
+      playTone(523.25, 659.25, 0.32, 'triangle', 0.065, 0.09);
+      playTone(783.99, 587.33, 0.4, 'sine', 0.06, 0.18);
+    },
+    playSpy() {
+      if (!throttled('spy', 200)) return;
+      playTone(260, 195, 0.18, 'triangle', 0.055, 0);
+      playTone(466.16, 392.0, 0.22, 'sine', 0.05, 0.08);
+    },
     playDefeat() {
       playTone(220, 130, 0.65, 'sawtooth', 0.055, 0);
       playTone(146, 82, 0.9, 'sine', 0.12, 0.2);

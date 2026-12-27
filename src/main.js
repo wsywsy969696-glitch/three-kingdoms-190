@@ -5,8 +5,10 @@ import {
   FORMATIONS,
   OFFICERS,
   SKILLS,
+  SPY_CONFIG,
   STAGES,
   STRATAGEMS,
+  STRATEGIC_SCHEMES,
   STRATEGISTS,
   WORLD,
 } from './game/config.js';
@@ -59,6 +61,7 @@ const enemyBarFill = document.getElementById('enemy-bar-fill');
 const enemyWillText = document.getElementById('enemy-will-text');
 const enemyWillFill = document.getElementById('enemy-will-fill');
 const enemyCrestEl = document.getElementById('enemy-crest');
+const allyCrestEl = document.getElementById('ally-crest');
 const formationBadge = document.getElementById('formation-badge');
 const formationBadgeText = document.getElementById('formation-badge-text');
 const pillTerrain = document.getElementById('pill-terrain');
@@ -82,6 +85,8 @@ const btnDismissRotate = document.getElementById('btn-dismiss-rotate');
 const btnCameraFocus = document.getElementById('btn-camera-focus');
 const focusLabel = document.getElementById('focus-label');
 
+const heroDescEl = document.getElementById('hero-desc');
+const heroChips = Array.from(document.querySelectorAll('#hero-picker .pick-chip'));
 const terrainDescEl = document.getElementById('terrain-desc');
 const terrainChips = Array.from(document.querySelectorAll('#terrain-picker .pick-chip'));
 const strategistDescEl = document.getElementById('strategist-desc');
@@ -90,8 +95,10 @@ const stratChips = Array.from(document.querySelectorAll('#strategist-picker .pic
 
 const btnDuelTrigger = document.getElementById('btn-duel-trigger');
 const btnGuanYu = document.getElementById('btn-summon-guanyu');
+const nameBtnCompA = document.getElementById('name-btn-compA');
 const tagBtnGuanYu = document.getElementById('tag-btn-guanyu');
 const btnZhangFei = document.getElementById('btn-summon-zhangfei');
+const nameBtnCompB = document.getElementById('name-btn-compB');
 const tagBtnZhangFei = document.getElementById('tag-btn-zhangfei');
 
 const btnPlotFire = document.getElementById('btn-plot-fire');
@@ -102,6 +109,14 @@ const btnPlotConfuse = document.getElementById('btn-plot-confuse');
 const costConfuseEl = document.getElementById('cost-confuse');
 const maskConfuse = document.getElementById('mask-confuse');
 const cdConfuse = document.getElementById('cd-confuse');
+const btnPlotDiscord = document.getElementById('btn-plot-discord');
+const costDiscordEl = document.getElementById('cost-discord');
+const maskDiscord = document.getElementById('mask-discord');
+const cdDiscord = document.getElementById('cd-discord');
+const btnPlotAmbush = document.getElementById('btn-plot-ambush');
+const costAmbushEl = document.getElementById('cost-ambush');
+const maskAmbush = document.getElementById('mask-ambush');
+const cdAmbush = document.getElementById('cd-ambush');
 
 const btnCharge = document.getElementById('btn-skill-charge');
 const labelTacticEl = document.getElementById('label-tactic');
@@ -109,6 +124,8 @@ const costChargeEl = document.getElementById('cost-charge');
 const cdCharge = document.getElementById('cd-charge');
 const maskCharge = document.getElementById('mask-charge');
 const btnRally = document.getElementById('btn-skill-rally');
+const labelHeroSkill = document.getElementById('label-hero-skill');
+const subHeroSkill = document.getElementById('sub-hero-skill');
 const cdRally = document.getElementById('cd-rally');
 const maskRally = document.getElementById('mask-rally');
 
@@ -119,9 +136,9 @@ const formButtons = {
 };
 
 const worldTags = {
-  liu: { el: document.getElementById('tag-liu'), hp: document.getElementById('tag-liu-hp') },
-  guanyu: { el: document.getElementById('tag-guanyu'), hp: document.getElementById('tag-guanyu-hp') },
-  zhangfei: { el: document.getElementById('tag-zhangfei'), hp: document.getElementById('tag-zhangfei-hp') },
+  liu: { el: document.getElementById('tag-liu'), name: document.getElementById('tag-liu-name'), hp: document.getElementById('tag-liu-hp') },
+  guanyu: { el: document.getElementById('tag-guanyu'), name: document.getElementById('tag-guanyu-name'), hp: document.getElementById('tag-guanyu-hp') },
+  zhangfei: { el: document.getElementById('tag-zhangfei'), name: document.getElementById('tag-zhangfei-name'), hp: document.getElementById('tag-zhangfei-hp') },
   gate: { el: document.getElementById('tag-gate'), hp: document.getElementById('tag-gate-hp') },
   flag: {
     el: document.getElementById('tag-flag'),
@@ -188,6 +205,8 @@ const mapCardSub = document.getElementById('map-card-sub');
 const mapCardStats = document.getElementById('map-card-stats');
 const mapCardActions = document.getElementById('map-card-actions');
 
+const btnMapScheme = document.getElementById('btn-map-scheme');
+const btnMapSpy = document.getElementById('btn-map-spy');
 const btnMapHome = document.getElementById('btn-map-home');
 const btnMapOverview = document.getElementById('btn-map-overview');
 const btnMapQuick3d = document.getElementById('btn-map-quick3d');
@@ -215,6 +234,24 @@ const btnCityModalDispatch = document.getElementById('btn-city-modal-dispatch');
 const cityFacilitiesGrid = document.getElementById('city-facilities-grid');
 const cityGovButtons = Array.from(document.querySelectorAll('#city-gov-actions .gov-btn'));
 
+const mapSchemeModal = document.getElementById('map-scheme-modal');
+const schemeModalSub = document.getElementById('scheme-modal-sub');
+const schemeModalTitle = document.getElementById('scheme-modal-title');
+const btnCloseSchemeModal = document.getElementById('btn-close-scheme-modal');
+const schemeOfficerSelect = document.getElementById('scheme-officer-select');
+const schemeTargetSelect = document.getElementById('scheme-target-select');
+const schemeCardsGrid = document.getElementById('scheme-cards-grid');
+
+const mapSpyModal = document.getElementById('map-spy-modal');
+const spyModalSub = document.getElementById('spy-modal-sub');
+const spyModalTitle = document.getElementById('spy-modal-title');
+const btnCloseSpyModal = document.getElementById('btn-close-spy-modal');
+const spyStatusStrip = document.getElementById('spy-status-strip');
+const spyTargetSelect = document.getElementById('spy-target-select');
+const btnRecruitSpy = document.getElementById('btn-recruit-spy');
+const spyOpsGrid = document.getElementById('spy-ops-grid');
+const spyRosterChips = document.getElementById('spy-roster-chips');
+
 const mapVictoryModal = document.getElementById('map-victory-modal');
 const mapVictoryReason = document.getElementById('map-victory-reason');
 const btnMapContinue = document.getElementById('btn-map-continue');
@@ -225,6 +262,10 @@ let appMode = 'title'; // 'title' | 'map' | 'battle'
 let activeMapBattleCtx = null;
 let launchedFromMap = false;
 let activeCityModalId = null;
+let schemeTargetKind = 'city';
+let schemeTargetId = null;
+let schemeOfficerKey = null;
+let spyTargetCityId = null;
 
 function haptic(pattern) {
   try {
@@ -261,7 +302,8 @@ const unitsRenderer = createUnitsRenderer(scene, flutteringFlags);
 const postPipeline = createPostPipeline(renderer, scene, camera);
 const audio = createAudio();
 
-// ---------- Selected Stage, Terrain & Strategist ----------
+// ---------- Selected Hero, Stage, Terrain & Strategist ----------
+let selectedHeroKey = 'liuBei';
 let selectedStageIdx = 0;
 let selectedStratId = 'jianYong';
 let selectedTerrain = 'siege';
@@ -478,6 +520,11 @@ const sim = createSimulation((type, payload) => {
       audio.playConfuse();
       haptic([18, 20, 18]);
       break;
+    case 'drum':
+      audio.playDrum();
+      haptic([24, 18, 30]);
+      controls.addShake(0.28);
+      break;
     case 'crit':
       audio.playCrit();
       controls.addShake(0.16);
@@ -559,6 +606,10 @@ const worldSim = createWorldSimulation((type, payload) => {
     audio.playGateHit();
   } else if (type === 'victoryChime') {
     audio.playVictory();
+  } else if (type === 'scheme') {
+    audio.playScheme();
+  } else if (type === 'spy') {
+    audio.playSpy();
   } else if (type === 'fieldEngagePrompt') {
     const tName = BATTLE_TERRAINS[payload.terrain]?.short || '平原';
     showToast(`遭遇敌军【${payload.enemyArmy.officerName}】，可选「亲率3D${tName}战」或「沙盘交锋」！`, 'warn');
@@ -573,6 +624,12 @@ const worldSim = createWorldSimulation((type, payload) => {
     if (activeCityModalId && !mapCityModal.classList.contains('hidden')) {
       renderCityModal();
     }
+    if (!mapSchemeModal.classList.contains('hidden')) {
+      renderSchemeModal();
+    }
+    if (!mapSpyModal.classList.contains('hidden')) {
+      renderSpyModal();
+    }
   }
 });
 
@@ -585,6 +642,8 @@ const worldControls = createWorldControls({
     appMode === 'map' &&
     mapDispatchModal.classList.contains('hidden') &&
     mapCityModal.classList.contains('hidden') &&
+    mapSchemeModal.classList.contains('hidden') &&
+    mapSpyModal.classList.contains('hidden') &&
     mapVictoryModal.classList.contains('hidden'),
   onTapNDC: (ndcX, ndcY) => {
     audio.unlock();
@@ -624,7 +683,9 @@ const cityTagNodes = worldSim.settlements.map((s) => {
   name.textContent = s.name;
   const troops = document.createElement('span');
   troops.className = 'c-troops';
-  el.append(badge, name, troops);
+  const spyBadge = document.createElement('span');
+  spyBadge.className = 'spy-badge hidden';
+  el.append(badge, name, troops, spyBadge);
   el.addEventListener('click', (e) => {
     e.stopPropagation();
     audio.unlock();
@@ -633,7 +694,7 @@ const cityTagNodes = worldSim.settlements.map((s) => {
     syncMapUI(true);
   });
   mapCityLabelsEl.appendChild(el);
-  return { settlement: s, el, badge, troops };
+  return { settlement: s, el, badge, troops, spyBadge };
 });
 
 const armyTagPool = [];
@@ -675,6 +736,8 @@ function enterMapMode() {
   overlayDuel.classList.add('hidden');
   overlayOfficers.classList.add('hidden');
   mapCityModal.classList.add('hidden');
+  mapSchemeModal.classList.add('hidden');
+  mapSpyModal.classList.add('hidden');
   activeCityModalId = null;
   topHud.classList.add('hidden');
   worldLabelsEl.classList.add('hidden');
@@ -698,11 +761,14 @@ function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false, terrain
   launchedFromMap = !!(fromMap || mapBattleCtx);
   if (typeof stageIdx === 'number') selectedStageIdx = stageIdx;
   const bt = mapBattleCtx?.battleTerrain || terrainOverride || selectedTerrain || 'siege';
+  const heroKey = mapBattleCtx?.allyOfficerKey || selectedHeroKey || 'liuBei';
   appMode = 'battle';
 
   mapUi.classList.add('hidden');
   mapDispatchModal.classList.add('hidden');
   mapCityModal.classList.add('hidden');
+  mapSchemeModal.classList.add('hidden');
+  mapSpyModal.classList.add('hidden');
   activeCityModalId = null;
   mapVictoryModal.classList.add('hidden');
   overlayStart.classList.add('hidden');
@@ -724,6 +790,7 @@ function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false, terrain
     strategistId: selectedStratId,
     mapBattle: mapBattleCtx,
     battleTerrain: bt,
+    allyHeroKey: heroKey,
   });
   env.applyBattleTerrain(scene, sim.battleTerrain);
   fortress.setBattleMode(sim.battleTerrain);
@@ -733,6 +800,9 @@ function enterBattleMode(stageIdx, mapBattleCtx = null, fromMap = false, terrain
     if (sim.battleTerrain === 'siege') fortress.setCustomPlaque(mapBattleCtx.plaque);
     enemyCrestEl.textContent = mapBattleCtx.bossChar;
     worldTags.enemyHero.name.textContent = mapBattleCtx.bossName;
+    if (mapBattleCtx.intelBonusNote) {
+      setTimeout(() => showToast(`谍报/计策生效：${mapBattleCtx.intelBonusNote}！`, 'jade'), 450);
+    }
   }
 
   const tMeta = BATTLE_TERRAINS[sim.battleTerrain] || BATTLE_TERRAINS.siege;
@@ -935,6 +1005,295 @@ cityGovButtons.forEach((btn) => {
   });
 });
 
+// ---------- Strategic Scheme Modal (军师计策台) ----------
+function populateSchemeTargets(preferredKind, preferredId) {
+  schemeTargetSelect.innerHTML = '';
+  const enemyCities = worldSim.settlements.filter((s) => s.faction !== 'liuBei' && s.faction !== 'neutral');
+  const enemyArmies = worldSim.armies.filter((a) => a.faction !== 'liuBei' && a.troops > 0);
+
+  if (enemyCities.length > 0) {
+    const grp = document.createElement('optgroup');
+    grp.label = '敌方城池与关隘';
+    enemyCities.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = `city:${c.id}`;
+      const lv = worldSim.getCityIntelLevel(c.id);
+      opt.textContent = `${c.name}（${worldSim.getFaction(c.faction).name}${lv > 0 ? ` · 谍${lv}` : ''}）`;
+      grp.appendChild(opt);
+    });
+    schemeTargetSelect.appendChild(grp);
+  }
+  if (enemyArmies.length > 0) {
+    const grp = document.createElement('optgroup');
+    grp.label = '敌方野战部队';
+    enemyArmies.forEach((a) => {
+      const opt = document.createElement('option');
+      opt.value = `army:${a.id}`;
+      opt.textContent = `${a.officerName}军（${worldSim.getFaction(a.faction).name} · ${a.troops}兵）`;
+      grp.appendChild(opt);
+    });
+    schemeTargetSelect.appendChild(grp);
+  }
+
+  const wanted = preferredKind && preferredId != null ? `${preferredKind}:${preferredId}` : null;
+  if (wanted && Array.from(schemeTargetSelect.options).some((o) => o.value === wanted)) {
+    schemeTargetSelect.value = wanted;
+  }
+  const [tk, tid] = (schemeTargetSelect.value || 'city:nanpi').split(':');
+  schemeTargetKind = tk;
+  schemeTargetId = tk === 'army' ? Number(tid) : tid;
+}
+
+function renderSchemeModal() {
+  const f = worldSim.getFaction('liuBei');
+  const officers = worldSim.getAvailableSchemeOfficers();
+  schemeOfficerSelect.innerHTML = '';
+  if (officers.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = 'liuBei';
+    opt.textContent = '刘备 (智76)';
+    schemeOfficerSelect.appendChild(opt);
+    schemeOfficerKey = 'liuBei';
+  } else {
+    officers.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.key;
+      opt.textContent = `${o.name} (智${o.int} · ${o.loc})`;
+      schemeOfficerSelect.appendChild(opt);
+    });
+    if (!officers.some((o) => o.key === schemeOfficerKey)) schemeOfficerKey = officers[0].key;
+    schemeOfficerSelect.value = schemeOfficerKey;
+  }
+
+  // Keep target select synced if current target vanished
+  const validCity = schemeTargetKind === 'city' && worldSim.getSettlement(schemeTargetId)?.faction !== 'liuBei';
+  const validArmy = schemeTargetKind === 'army' && !!worldSim.getArmy(schemeTargetId);
+  if (!validCity && !validArmy) populateSchemeTargets(null, null);
+
+  const curOff = officers.find((o) => o.key === schemeOfficerKey) || { key: 'liuBei', name: '刘备', int: 76 };
+  const targetObj =
+    schemeTargetKind === 'city' ? worldSim.getSettlement(schemeTargetId) : worldSim.getArmy(schemeTargetId);
+  const tLabel = schemeTargetKind === 'city' ? targetObj?.name || '敌城' : `${targetObj?.officerName || '敌'}军`;
+  schemeModalSub.textContent = `军师计策台 · 金库 ${f.gold} · 已施计 ${worldSim.schemesDone} 次`;
+  schemeModalTitle.textContent = `目标：${tLabel}`;
+
+  const spyLv = schemeTargetKind === 'city' && targetObj ? worldSim.getCityIntelLevel(targetObj.id) : 0;
+  schemeCardsGrid.innerHTML = '';
+  Object.values(STRATEGIC_SCHEMES).forEach((sc) => {
+    const matchesTarget = sc.target === schemeTargetKind;
+    const lockedBySpy = matchesTarget && sc.requiresSpyLv > 0 && spyLv < sc.requiresSpyLv;
+    const chance = matchesTarget && targetObj ? worldSim.getSchemeChance(sc.id, curOff, schemeTargetKind, schemeTargetId) : 0;
+    const card = document.createElement('div');
+    card.className = 'scheme-card';
+    card.innerHTML = `<div class="scheme-card-head"><strong>${sc.name}</strong><span class="scheme-chance">${matchesTarget ? `${chance}%` : sc.target === 'city' ? '攻城计' : '野战计'}</span></div><div class="scheme-desc">${sc.desc}</div>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scheme-exec-btn';
+    btn.textContent = !matchesTarget
+      ? sc.target === 'city'
+        ? '仅对敌城生效'
+        : '仅对敌军生效'
+      : lockedBySpy
+        ? `需细作Lv.${sc.requiresSpyLv}`
+        : `施展（${sc.cost}金）`;
+    btn.disabled = !matchesTarget || lockedBySpy || f.gold < sc.cost;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.unlock();
+      haptic(14);
+      worldSim.executeStrategicScheme(sc.id, curOff.key, schemeTargetKind, schemeTargetId);
+    });
+    card.appendChild(btn);
+    schemeCardsGrid.appendChild(card);
+  });
+}
+
+function openSchemeModal(prefKind = null, prefId = null) {
+  mapCityModal.classList.add('hidden');
+  mapSpyModal.classList.add('hidden');
+  mapDispatchModal.classList.add('hidden');
+  activeCityModalId = null;
+
+  let k = prefKind;
+  let id = prefId;
+  if (!k) {
+    const selArmy = worldSim.getArmy(worldSim.selectedArmyId);
+    const selCity = worldSim.getSettlement(worldSim.selectedCityId);
+    if (selArmy && selArmy.faction !== 'liuBei') {
+      k = 'army';
+      id = selArmy.id;
+    } else if (selCity && selCity.faction !== 'liuBei' && selCity.faction !== 'neutral') {
+      k = 'city';
+      id = selCity.id;
+    }
+  }
+  populateSchemeTargets(k, id);
+  renderSchemeModal();
+  mapSchemeModal.classList.remove('hidden');
+}
+
+schemeOfficerSelect.addEventListener('change', () => {
+  schemeOfficerKey = schemeOfficerSelect.value;
+  renderSchemeModal();
+});
+schemeTargetSelect.addEventListener('change', () => {
+  const [tk, tid] = (schemeTargetSelect.value || '').split(':');
+  schemeTargetKind = tk;
+  schemeTargetId = tk === 'army' ? Number(tid) : tid;
+  renderSchemeModal();
+});
+btnCloseSchemeModal.addEventListener('click', () => mapSchemeModal.classList.add('hidden'));
+
+// ---------- Espionage Modal (细作密阁) ----------
+function populateSpyTargets(prefCityId) {
+  spyTargetSelect.innerHTML = '';
+  const enemies = worldSim.settlements.filter((s) => s.faction !== 'liuBei' && s.faction !== 'neutral');
+  enemies.forEach((c) => {
+    const spy = worldSim.getSpyAtCity(c.id);
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = `${c.name}（${worldSim.getFaction(c.faction).name}${spy ? ` · 潜伏Lv.${spy.level}` : ' · 无谍报'}）`;
+    spyTargetSelect.appendChild(opt);
+  });
+  if (prefCityId && enemies.some((c) => c.id === prefCityId)) spyTargetCityId = prefCityId;
+  else if (!spyTargetCityId || !enemies.some((c) => c.id === spyTargetCityId)) {
+    spyTargetCityId = enemies.find((c) => c.id === 'nanpi')?.id || enemies[0]?.id || null;
+  }
+  if (spyTargetCityId) spyTargetSelect.value = spyTargetCityId;
+}
+
+function renderSpyModal() {
+  const f = worldSim.getFaction('liuBei');
+  populateSpyTargets(spyTargetCityId);
+  const city = worldSim.getSettlement(spyTargetCityId);
+  const spy = city ? worldSim.getSpyAtCity(city.id) : null;
+  const totalSpies = worldSim.getTotalSpiesCount();
+
+  spyModalSub.textContent = `细作密阁 · 编制 ${totalSpies}/${SPY_CONFIG.maxSpies} · 金库 ${f.gold}`;
+  spyModalTitle.textContent = city ? `${city.name}谍报网` : '谍报网络';
+  btnRecruitSpy.disabled = totalSpies >= SPY_CONFIG.maxSpies || f.gold < SPY_CONFIG.recruitCost;
+  btnRecruitSpy.textContent =
+    totalSpies >= SPY_CONFIG.maxSpies ? '编制已满' : `招募细作(${SPY_CONFIG.recruitCost}金)`;
+
+  const intelDesc = spy
+    ? `情报网 <strong>Lv.${spy.level}/3</strong> · 隐蔽度 <strong>${spy.cover}%</strong> · 守兵 ${city.troops} / 城防 ${city.defense} / 治安 ${city.order ?? 80}`
+    : city
+      ? `暂无细作（虚实未知：约 ~${Math.round(city.troops / 1000) * 1000} 兵）`
+      : '请选择敌城';
+  spyStatusStrip.innerHTML = `<span>待命细作：<strong>${worldSim.availableSpies}</strong></span><span>${intelDesc}</span>`;
+
+  spyOpsGrid.innerHTML = '';
+  const ops = [
+    {
+      label: spy ? `加深情报网(Lv.${Math.min(3, spy.level + 1)})` : '潜入建网(Lv.1)',
+      sub: spy
+        ? spy.level >= 3
+          ? '已满级'
+          : `${SPY_CONFIG.deployCosts[spy.level]}金`
+        : `${SPY_CONFIG.deployCosts[0]}金/1细作`,
+      cls: 'jade',
+      disabled: !city || (spy ? spy.level >= 3 || f.gold < SPY_CONFIG.deployCosts[spy.level] : worldSim.availableSpies <= 0 || f.gold < SPY_CONFIG.deployCosts[0]),
+      onClick: () => worldSim.deployOrDeepenSpy(city.id),
+    },
+    {
+      label: '窃资取报',
+      sub: `${SPY_CONFIG.stealCost}金 / -14隐蔽`,
+      cls: '',
+      disabled: !spy || f.gold < SPY_CONFIG.stealCost,
+      onClick: () => worldSim.spyStealResources(city.id),
+    },
+    {
+      label: '潜伏破坏',
+      sub: `${SPY_CONFIG.sabotageCost}金 / 损防兵`,
+      cls: 'danger',
+      disabled: !spy || f.gold < SPY_CONFIG.sabotageCost,
+      onClick: () => worldSim.spySabotageCity(city.id),
+    },
+    {
+      label: '策反内应',
+      sub: spy && spy.level >= 2 ? `${SPY_CONFIG.subvertCost}金 / 破门` : '需情报Lv.2',
+      cls: 'danger',
+      disabled: !spy || spy.level < 2 || f.gold < SPY_CONFIG.subvertCost,
+      onClick: () => worldSim.spySubvertCity(city.id),
+    },
+    {
+      label: '蛰伏隐蔽',
+      sub: '免费 / 隐蔽+30%',
+      cls: 'jade',
+      disabled: !spy || spy.cover >= 100,
+      onClick: () => worldSim.spyRestCover(city.id),
+    },
+    {
+      label: '撤回细作',
+      sub: '归队待命',
+      cls: '',
+      disabled: !spy,
+      onClick: () => worldSim.recallSpy(city.id),
+    },
+  ];
+  ops.forEach((op) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `spy-op-btn${op.cls ? ' ' + op.cls : ''}`;
+    b.disabled = op.disabled;
+    b.innerHTML = `<strong>${op.label}</strong><span>${op.sub}</span>`;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.unlock();
+      haptic(12);
+      op.onClick();
+    });
+    spyOpsGrid.appendChild(b);
+  });
+
+  spyRosterChips.innerHTML = '';
+  if (worldSim.spies.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'officer-empty';
+    empty.textContent = '当前尚未在任何敌城建立谍报网（潜入后可揭露守军虚实、启用内应破门并每旬暗进金资）';
+    spyRosterChips.appendChild(empty);
+  } else {
+    worldSim.spies.forEach((sp) => {
+      const sc = worldSim.getSettlement(sp.cityId);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'spy-chip';
+      chip.textContent = `${sc?.name || sp.cityId} · Lv.${sp.level} · 隐${sp.cover}%`;
+      chip.addEventListener('click', () => {
+        spyTargetCityId = sp.cityId;
+        renderSpyModal();
+      });
+      spyRosterChips.appendChild(chip);
+    });
+  }
+}
+
+function openSpyModal(prefCityId = null) {
+  mapCityModal.classList.add('hidden');
+  mapSchemeModal.classList.add('hidden');
+  mapDispatchModal.classList.add('hidden');
+  activeCityModalId = null;
+
+  let cid = prefCityId;
+  if (!cid) {
+    const selCity = worldSim.getSettlement(worldSim.selectedCityId);
+    if (selCity && selCity.faction !== 'liuBei' && selCity.faction !== 'neutral') cid = selCity.id;
+  }
+  populateSpyTargets(cid);
+  renderSpyModal();
+  mapSpyModal.classList.remove('hidden');
+}
+
+spyTargetSelect.addEventListener('change', () => {
+  spyTargetCityId = spyTargetSelect.value;
+  renderSpyModal();
+});
+btnRecruitSpy.addEventListener('click', () => {
+  audio.unlock();
+  worldSim.recruitSpy();
+});
+btnCloseSpyModal.addEventListener('click', () => mapSpyModal.classList.add('hidden'));
+
 // ---------- Grand Map UI Sync ----------
 function addActionBtn(label, cls, onClick) {
   const b = document.createElement('button');
@@ -964,9 +1323,14 @@ function syncMapUI(force = false) {
     totals.gold,
     totals.food,
     totals.troops,
-    selArmy ? `A${selArmy.id}:${selArmy.col},${selArmy.row}:${selArmy.troops}:${selArmy.mp.toFixed(1)}:${nearCityForSel?.id || ''}` : '',
+    worldSim.availableSpies,
+    worldSim.spies.map((s) => `${s.cityId}:${s.level}:${s.cover}`).join(','),
+    worldSim.schemesDone,
+    selArmy
+      ? `A${selArmy.id}:${selArmy.col},${selArmy.row}:${selArmy.troops}:${selArmy.mp.toFixed(1)}:${selArmy.confusedTurns || 0}:${nearCityForSel?.id || ''}`
+      : '',
     selCity
-      ? `C${selCity.id}:${selCity.faction}:${selCity.troops}:${selCity.defense}:${selCity.order ?? 80}:${(selCity.officers || []).length}:${Object.values(selCity.facilities || {}).join(',')}`
+      ? `C${selCity.id}:${selCity.faction}:${selCity.troops}:${selCity.defense}:${selCity.order ?? 80}:${(selCity.officers || []).length}:${Object.values(selCity.facilities || {}).join(',')}:${selCity.enemySpyPresent ? 1 : 0}:${selCity.sabotagedTurns || 0}:${selCity.gateOpenedTurns || 0}:${selCity.rumorTurns || 0}`
       : '',
     pending ? `P${pending.kind || 'city'}:${pending.armyId}-${pending.cityId || pending.targetArmyId || ''}:${pending.terrain || ''}` : '',
     worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
@@ -1027,7 +1391,8 @@ function syncMapUI(force = false) {
       mapCardDot.style.background = fac.color;
       mapCardTitle.textContent = `${selArmy.officerName}军 · ${uName}`;
       mapCardSub.textContent = `${fac.name} (${selArmy.col},${selArmy.row})`;
-      mapCardStats.textContent = `兵 ${selArmy.troops} · 气 ${selArmy.will} · 行动力 ${selArmy.mp.toFixed(1)}/${selArmy.maxMp.toFixed(1)}`;
+      const confNote = selArmy.confusedTurns > 0 ? ` · 混乱停滞(${selArmy.confusedTurns}旬)` : '';
+      mapCardStats.textContent = `兵 ${selArmy.troops} · 气 ${selArmy.will} · 行动力 ${selArmy.mp.toFixed(1)}/${selArmy.maxMp.toFixed(1)}${confNote}`;
       if (selArmy.faction === 'liuBei') {
         if (nearCityForSel) {
           addActionBtn(`回城休整(${nearCityForSel.name})`, 'primary', () => {
@@ -1056,6 +1421,8 @@ function syncMapUI(force = false) {
             syncMapUI(true);
           });
         }
+      } else {
+        addActionBtn('施展计策', 'primary', () => openSchemeModal('army', selArmy.id));
       }
     } else if (selCity) {
       const fac = worldSim.getFaction(selCity.faction);
@@ -1064,13 +1431,30 @@ function syncMapUI(force = false) {
       mapCardSub.textContent = `${fac.name} · 守将 ${selCity.bossName}`;
       if (selCity.faction === 'liuBei') {
         const offCount = (selCity.officers || []).length;
-        mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 治安 ${selCity.order ?? 80} · 驻将 ${offCount}`;
+        const spyAlert = selCity.enemySpyPresent ? ' · ⚠疑有敌细作' : '';
+        mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 治安 ${selCity.order ?? 80} · 驻将 ${offCount}${spyAlert}`;
         addActionBtn('内政建设', 'primary', () => openCityModal(selCity));
         addActionBtn('出征', '', () => openDispatchModal(selCity));
         addActionBtn('征兵', '', () => worldSim.recruitCity(selCity.id));
         addActionBtn('招贤', '', () => worldSim.searchTalent(selCity.id));
+        if (selCity.enemySpyPresent) {
+          addActionBtn('反间清查!', 'danger', () => worldSim.counterEspionage(selCity.id));
+        }
       } else {
-        mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 商 ${selCity.commerce} / 农 ${selCity.farm}`;
+        const intelLv = worldSim.getCityIntelLevel(selCity.id);
+        const spy = worldSim.getSpyAtCity(selCity.id);
+        if (selCity.faction !== 'neutral' && intelLv === 0) {
+          const approx = Math.max(1000, Math.round(selCity.troops / 1000) * 1000);
+          mapCardStats.textContent = `约 ~${approx} 兵 · 缺谍报（派细作侦察虚实）`;
+        } else {
+          const tags = [];
+          if (intelLv > 0) tags.push(`谍Lv.${intelLv}`);
+          if (selCity.gateOpenedTurns > 0) tags.push('内应破门');
+          if (selCity.sabotagedTurns > 0) tags.push('破坏中');
+          if (selCity.rumorTurns > 0) tags.push('流言动摇');
+          const tagSuffix = tags.length > 0 ? ` · ${tags.join('/')}` : '';
+          mapCardStats.textContent = `兵 ${selCity.troops} · 防 ${selCity.defense}/${selCity.maxDefense} · 商 ${selCity.commerce} / 农 ${selCity.farm}${tagSuffix}`;
+        }
         if (selCity.faction !== 'neutral') {
           const adjAlly = worldSim.armies.find((a) => a.faction === 'liuBei' && a.troops > 0 && hexDistance(a, selCity) === 1);
           if (adjAlly) {
@@ -1085,24 +1469,37 @@ function syncMapUI(force = false) {
           } else {
             addActionBtn('演武攻打此城', 'danger', () => {
               const fakeArmy = worldSim.armies.find((a) => a.faction === 'liuBei') || { id: -1, troops: 6000 };
+              const bossKey = selCity.bossKey || (selCity.id === 'luoyang' ? 'luBu' : 'huaXiong');
+              const gateHpMult = selCity.gateOpenedTurns > 0 ? 0.52 : intelLv >= 3 ? 0.7 : selCity.sabotagedTurns > 0 ? 0.85 : 1.0;
+              const enemyWillPenalty = (selCity.rumorTurns > 0 ? 18 : 0) + (intelLv >= 2 ? 10 : 0);
+              const notes = [];
+              if (selCity.gateOpenedTurns > 0) notes.push('内应破门(城门减半)');
+              else if (intelLv >= 3) notes.push('深层细作(城门-30%)');
+              if (enemyWillPenalty > 0) notes.push(`敌气-${enemyWillPenalty}`);
               const ctx = {
                 kind: 'city',
                 battleTerrain: 'siege',
                 cityId: selCity.id,
                 cityName: selCity.name,
                 plaque: selCity.size === 'pass' ? selCity.name : `${selCity.name}雄关`,
-                bossKey: selCity.id === 'luoyang' || selCity.bossKey === 'luBu' ? 'luBu' : 'huaXiong',
+                allyOfficerKey: selectedHeroKey || 'liuBei',
+                bossKey,
                 bossName: selCity.bossName,
-                bossChar: fac.char,
+                bossChar: OFFICERS[bossKey]?.char || fac.char,
                 factionName: fac.name,
                 allyArmyId: fakeArmy.id,
                 allyTroops: fakeArmy.troops,
                 enemyTroops: selCity.troops,
-                stageIndex: selCity.id === 'luoyang' ? 1 : 0,
+                gateHpMult,
+                enemyWillPenalty,
+                intelBonusNote: notes.join(' · '),
+                stageIndex: bossKey === 'luBu' || selCity.id === 'luoyang' ? 1 : 0,
               };
               enterBattleMode(ctx.stageIndex, ctx, true, 'siege');
             });
           }
+          addActionBtn(spy ? `细作(Lv.${spy.level})` : '细作潜伏', '', () => openSpyModal(selCity.id));
+          addActionBtn('施展计策', 'primary', () => openSchemeModal('city', selCity.id));
         }
       }
     } else if (worldSim.selectedHex) {
@@ -1127,6 +1524,8 @@ function syncMapUI(force = false) {
     mapTopHud.setAttribute('data-armies', String(worldSim.armies.length));
     mapTopHud.setAttribute('data-order', String(focusCity?.order ?? 0));
     mapTopHud.setAttribute('data-officers', String((focusCity?.officers || []).length));
+    mapTopHud.setAttribute('data-spies', String(worldSim.spies.length));
+    mapTopHud.setAttribute('data-schemes', String(worldSim.schemesDone));
     mapTopHud.setAttribute(
       'data-selected-hex',
       worldSim.selectedHex ? `${worldSim.selectedHex.col},${worldSim.selectedHex.row}` : '',
@@ -1185,9 +1584,21 @@ function updateMapLabels() {
     placed.push({ x: sx, y: sy });
 
     const fac = worldSim.getFaction(s.faction);
+    const spy = worldSim.getSpyAtCity(s.id);
+    const isFogged = s.faction !== 'liuBei' && s.faction !== 'neutral' && !spy;
     node.badge.textContent = fac.char;
     node.badge.style.background = fac.color;
-    node.troops.textContent = showTroops ? `${Math.round(s.troops / 100) * 100}` : '';
+    node.troops.textContent = showTroops
+      ? isFogged
+        ? `~${Math.max(1, Math.round(s.troops / 1000))}k`
+        : `${Math.round(s.troops / 100) * 100}`
+      : '';
+    if (spy) {
+      node.spyBadge.textContent = `谍${spy.level}`;
+      node.spyBadge.classList.remove('hidden');
+    } else {
+      node.spyBadge.classList.add('hidden');
+    }
     node.el.classList.toggle('selected', worldSim.selectedCityId === s.id);
     node.el.style.transform = `translate3d(${(sx - node.el.offsetWidth * 0.5).toFixed(1)}px, ${(sy - node.el.offsetHeight * 0.5).toFixed(1)}px, 0)`;
   }
@@ -1218,8 +1629,8 @@ function updateMapLabels() {
     }
     placed.push({ x: sx, y: sy });
     el.dataset.armyId = String(a.id);
-    el.className = `map-army-tag${a.faction === 'liuBei' ? '' : ' enemy'}`;
-    el.textContent = `${a.officerName} ${a.troops}`;
+    el.className = `map-army-tag${a.faction === 'liuBei' ? '' : ' enemy'}${a.confusedTurns > 0 ? ' confused' : ''}`;
+    el.textContent = `${a.officerName} ${a.troops}${a.confusedTurns > 0 ? ' (乱)' : ''}`;
     el.style.transform = `translate3d(${(sx - el.offsetWidth * 0.5).toFixed(1)}px, ${(sy - el.offsetHeight * 0.5).toFixed(1)}px, 0)`;
   }
 
@@ -1255,8 +1666,9 @@ const controls = createControls({
   joystickKnob: document.getElementById('joystick-knob'),
   isActive: () => appMode === 'battle',
   onFocusChange: (mode) => {
-    focusLabel.textContent = mode.label;
-    showToast(`镜头切换：${mode.label.replace('焦点：', '')}`, 'info');
+    const label = mode.id === 'hero' ? `焦点：${OFFICERS[sim.allyHeroKey]?.name || '主将'}` : mode.label;
+    focusLabel.textContent = label;
+    showToast(`镜头切换：${label.replace('焦点：', '')}`, 'info');
   },
   onAction: (action, arg) => {
     audio.unlock();
@@ -1273,6 +1685,8 @@ const controls = createControls({
     else if (action === 'zhangfei') sim.summonZhangFei();
     else if (action === 'fire') sim.triggerFirePlot();
     else if (action === 'confuse') sim.triggerConfusePlot();
+    else if (action === 'discord') sim.triggerDiscordPlot();
+    else if (action === 'ambush') sim.triggerAmbushPlot();
     else if (action === 'duel' && sim.duelAvailable && !sim.duelDone) openDuelModal();
   },
 });
@@ -1298,20 +1712,47 @@ function updateFormationUI(id) {
 }
 
 function syncBrotherButtons() {
-  btnGuanYu.classList.toggle('used', sim.guanYuUsed);
-  tagBtnGuanYu.textContent = sim.guanYuUsed ? '已出战' : '神将';
-  btnZhangFei.classList.toggle('used', sim.zhangFeiUsed);
-  tagBtnZhangFei.textContent = sim.zhangFeiUsed ? '已出战' : '威风';
+  const compA = OFFICERS[sim.companionAKey] || OFFICERS.guanYu;
+  const compB = OFFICERS[sim.companionBKey] || OFFICERS.zhangFei;
+  nameBtnCompA.textContent = compA.name;
+  nameBtnCompB.textContent = compB.name;
+  btnGuanYu.classList.toggle('used', sim.companionAUsed);
+  tagBtnGuanYu.textContent = sim.companionAUsed ? '已出战' : compA.skillName;
+  btnZhangFei.classList.toggle('used', sim.companionBUsed);
+  tagBtnZhangFei.textContent = sim.companionBUsed ? '已出战' : compB.skillName;
 }
 
 function syncStageIdentity() {
-  enemyCrestEl.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossChar : sim.stage.bossChar;
-  worldTags.enemyHero.name.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossName : OFFICERS[sim.stage.bossKey].name;
+  const allyOff = OFFICERS[sim.allyHeroKey] || OFFICERS.liuBei;
+  const enemyOff = OFFICERS[sim.enemyHeroKey] || OFFICERS[sim.stage.bossKey];
+  const compA = OFFICERS[sim.companionAKey] || OFFICERS.guanYu;
+  const compB = OFFICERS[sim.companionBKey] || OFFICERS.zhangFei;
+
+  topHud.setAttribute('data-hero', sim.allyHeroKey);
+  allyCrestEl.textContent = allyOff.char;
+  worldTags.liu.name.textContent = allyOff.name;
+  worldTags.guanyu.name.textContent = compA.name;
+  worldTags.zhangfei.name.textContent = compB.name;
+  const focusMode = controls.getFocusMode();
+  if (focusMode.id === 'hero') focusLabel.textContent = `焦点：${allyOff.name}`;
+
+  enemyCrestEl.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossChar : enemyOff.char;
+  worldTags.enemyHero.name.textContent = activeMapBattleCtx ? activeMapBattleCtx.bossName : enemyOff.name;
   if (activeMapBattleCtx) fortress.setCustomPlaque(activeMapBattleCtx.plaque);
   else fortress.setStagePlaque(sim.stage.id);
+
+  const sk = allyOff.activeSkill;
+  if (sk) {
+    const skName = sk.name;
+    labelHeroSkill.innerHTML = skName.length >= 4 ? `${skName.slice(0, 2)}<br />${skName.slice(2)}` : skName;
+    subHeroSkill.textContent = sk.willCost > 0 ? `${sim.getWillCost(sk.willCost)}气` : sk.short;
+  }
+
   costChargeEl.textContent = `${sim.getWillCost(SKILLS.charge.willCost)}气`;
   costFireEl.textContent = `${sim.getWillCost(STRATAGEMS.fire.willCost)}气`;
   costConfuseEl.textContent = `${sim.getWillCost(STRATAGEMS.confuse.willCost)}气`;
+  costDiscordEl.textContent = `${sim.getWillCost(STRATAGEMS.discord.willCost)}气`;
+  costAmbushEl.textContent = `${sim.getWillCost(STRATAGEMS.ambush.willCost)}气`;
 }
 
 // ---------- Duel UI Logic ----------
@@ -1338,7 +1779,7 @@ function renderDuelModal() {
   duelEnemySpFill.style.width = `${s.enemySpirit}%`;
 
   duelSwitchRow.classList.toggle('hidden', s.round > 0 || s.status !== 'active');
-  duelPickBtns.forEach((b) => {
+  duelSwitchRow.querySelectorAll('.duel-pick').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-fighter') === s.ally.id);
   });
 
@@ -1356,19 +1797,40 @@ function openDuelModal() {
   clearTimeout(duelCloseTimer);
   sim.paused = true;
 
-  const allyRef = sim.guanYu?.alive ? sim.guanYu : sim.zhangFei?.alive ? sim.zhangFei : sim.allyHero;
+  const compAUnit = sim.companionA || sim.guanYu;
+  const compBUnit = sim.companionB || sim.zhangFei;
+  const allyRef = compAUnit?.alive ? compAUnit : compBUnit?.alive ? compBUnit : sim.allyHero;
   sim.duelCamTarget = {
     x: (allyRef.x + sim.enemyHero.x) * 0.5,
     z: (allyRef.z + sim.enemyHero.z) * 0.5,
   };
 
-  const defaultOfficer = sim.guanYu?.alive
-    ? OFFICERS.guanYu
-    : sim.zhangFei?.alive
-      ? OFFICERS.zhangFei
-      : OFFICERS.liuBei;
-  const brothersPresent = !!(sim.guanYu?.alive && sim.zhangFei?.alive);
-  activeDuel = createDuelSession(defaultOfficer, OFFICERS[sim.stage.bossKey], brothersPresent);
+  const defaultOfficer = compAUnit?.alive
+    ? OFFICERS[sim.companionAKey] || OFFICERS.guanYu
+    : compBUnit?.alive
+      ? OFFICERS[sim.companionBKey] || OFFICERS.zhangFei
+      : OFFICERS[sim.allyHeroKey] || OFFICERS.liuBei;
+  const enemyOfficer = OFFICERS[sim.enemyHeroKey] || OFFICERS[sim.stage.bossKey];
+  const brothersPresent = !!(compAUnit?.alive && compBUnit?.alive);
+
+  const uniqueKeys = Array.from(new Set([sim.allyHeroKey, sim.companionAKey, sim.companionBKey].filter((k) => OFFICERS[k])));
+  duelSwitchRow.innerHTML = '';
+  uniqueKeys.forEach((k) => {
+    const o = OFFICERS[k];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'duel-pick';
+    b.setAttribute('data-fighter', o.id);
+    b.textContent = `${o.name}(武${o.war})`;
+    b.addEventListener('click', () => {
+      if (!activeDuel) return;
+      activeDuel.setAllyOfficer(o);
+      renderDuelModal();
+    });
+    duelSwitchRow.appendChild(b);
+  });
+
+  activeDuel = createDuelSession(defaultOfficer, enemyOfficer, brothersPresent);
   renderDuelModal();
   overlayDuel.classList.remove('hidden');
 }
@@ -1396,17 +1858,6 @@ function handleDuelMove(choice) {
   }
 }
 
-duelPickBtns.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (!activeDuel) return;
-    const key = btn.getAttribute('data-fighter');
-    if (OFFICERS[key]) {
-      activeDuel.setAllyOfficer(OFFICERS[key]);
-      renderDuelModal();
-    }
-  });
-});
-
 btnDuelStrike.addEventListener('click', () => handleDuelMove('strike'));
 btnDuelCounter.addEventListener('click', () => handleDuelMove('counter'));
 btnDuelMusou.addEventListener('click', () => handleDuelMove('musou'));
@@ -1422,8 +1873,10 @@ btnDuelTrigger.addEventListener('pointerdown', (e) => {
 
 // ---------- Officers Dossier Modal ----------
 function buildOfficerCardHTML(o, isEnemy = false) {
+  const weap = o.weaponName ? ` · ${o.weaponName}` : '';
+  const act = o.activeSkill ? ` ｜ 专属技：${o.activeSkill.name}` : '';
   return `<div class="officer-item${isEnemy ? ' enemy' : ''}">
-    <div class="officer-head"><strong>${o.name} · ${o.title}</strong><span>特技：${o.skillName}</span></div>
+    <div class="officer-head"><strong>${o.name} · ${o.title}${weap}</strong><span>特技：${o.skillName}</span></div>
     <div class="officer-stats">
       <span>统 <b>${o.lead}</b></span>
       <span>武 <b>${o.war}</b></span>
@@ -1431,7 +1884,7 @@ function buildOfficerCardHTML(o, isEnemy = false) {
       <span>政 <b>${o.pol}</b></span>
       <span>魅 <b>${o.cha}</b></span>
     </div>
-    <div class="officer-desc">${o.skillDesc}</div>
+    <div class="officer-desc">${o.skillDesc}${act}</div>
   </div>`;
 }
 
@@ -1439,11 +1892,10 @@ function toggleOfficersModal(forceShow) {
   const willShow = typeof forceShow === 'boolean' ? forceShow : overlayOfficers.classList.contains('hidden');
   if (willShow && !activeDuel && sim.phase === 'playing') {
     const strat = sim.strategist;
-    const boss = OFFICERS[sim.stage.bossKey];
+    const boss = OFFICERS[sim.enemyHeroKey] || OFFICERS[sim.stage.bossKey];
+    const allyKeys = Array.from(new Set([sim.allyHeroKey, sim.companionAKey, sim.companionBKey].filter((k) => OFFICERS[k])));
     officerGrid.innerHTML =
-      buildOfficerCardHTML(OFFICERS.liuBei, false) +
-      buildOfficerCardHTML(OFFICERS.guanYu, false) +
-      buildOfficerCardHTML(OFFICERS.zhangFei, false) +
+      allyKeys.map((k) => buildOfficerCardHTML(OFFICERS[k], false)).join('') +
       `<div class="officer-item">
         <div class="officer-head"><strong>${strat.name} · 军师副将</strong><span>特技：${strat.skillName}</span></div>
         <div class="officer-stats"><span>智 <b>${strat.int}</b></span><span>政 <b>${strat.pol}</b></span><span>魅 <b>${strat.cha}</b></span></div>
@@ -1462,6 +1914,18 @@ btnOfficers.addEventListener('click', () => toggleOfficersModal());
 btnCloseOfficers.addEventListener('click', () => toggleOfficersModal(false));
 
 // ---------- Event Bindings ----------
+heroChips.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const hKey = chip.getAttribute('data-hero') || 'liuBei';
+    selectedHeroKey = OFFICERS[hKey] ? hKey : 'liuBei';
+    heroChips.forEach((c) => c.classList.toggle('active', c === chip));
+    const o = OFFICERS[selectedHeroKey];
+    if (o && heroDescEl) {
+      heroDescEl.textContent = `${o.name} · ${o.weaponName || ''} · 专属技【${o.activeSkill?.name || o.skillName}】${o.activeSkill?.short || ''}`;
+    }
+  });
+});
+
 terrainChips.forEach((chip) => {
   chip.addEventListener('click', () => {
     const tId = chip.getAttribute('data-terrain') || 'siege';
@@ -1500,6 +1964,14 @@ btnBackMap.addEventListener('click', () => returnFromBattleToMap(false));
 btnResultBackMap.addEventListener('click', () => returnFromBattleToMap(true));
 
 // Map Toolbar buttons
+btnMapScheme.addEventListener('click', () => {
+  audio.unlock();
+  openSchemeModal();
+});
+btnMapSpy.addEventListener('click', () => {
+  audio.unlock();
+  openSpyModal();
+});
 btnMapHome.addEventListener('click', () => {
   audio.unlock();
   const home = worldSim.getSettlement('pingyuan');
@@ -1529,6 +2001,8 @@ btnMapMenu.addEventListener('click', () => {
   mapUi.classList.add('hidden');
   mapDispatchModal.classList.add('hidden');
   mapCityModal.classList.add('hidden');
+  mapSchemeModal.classList.add('hidden');
+  mapSpyModal.classList.add('hidden');
   activeCityModalId = null;
   topHud.classList.remove('hidden');
   overlayStart.classList.remove('hidden');
@@ -1604,6 +2078,16 @@ btnPlotConfuse.addEventListener('pointerdown', (e) => {
   audio.unlock();
   sim.triggerConfusePlot();
 });
+btnPlotDiscord.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  sim.triggerDiscordPlot();
+});
+btnPlotAmbush.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  sim.triggerAmbushPlot();
+});
 Object.entries(formButtons).forEach(([id, btn]) => {
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -1648,6 +2132,8 @@ const lastHud = {
   rallyCd: -1,
   fireCd: -1,
   confuseCd: -1,
+  discordCd: -1,
+  ambushCd: -1,
   flagText: '',
   telemetryAt: 0,
 };
@@ -1702,6 +2188,9 @@ function syncHUD(force = false) {
   btnCharge.classList.toggle('low-will', sim.allyWill < chargeCost);
   maskCharge.style.height = `${Math.round((sim.chargeCooldown / SKILLS.charge.cooldown) * 100)}%`;
 
+  const heroSk = OFFICERS[sim.allyHeroKey]?.activeSkill;
+  const heroSkCost = heroSk?.willCost ? sim.getWillCost(heroSk.willCost) : 0;
+  const heroMaxCd = Math.max(1, sim.heroSkillMaxCd || heroSk?.cooldown || SKILLS.rally.cooldown);
   const rSec = sim.rallyCooldown > 0 ? Math.ceil(sim.rallyCooldown) : 0;
   if (force || rSec !== lastHud.rallyCd) {
     lastHud.rallyCd = rSec;
@@ -1709,7 +2198,8 @@ function syncHUD(force = false) {
     cdRally.textContent = rSec > 0 ? `${rSec}` : '';
   }
   btnRally.classList.toggle('active', sim.rallyTimer > 0);
-  maskRally.style.height = `${Math.round((sim.rallyCooldown / SKILLS.rally.cooldown) * 100)}%`;
+  btnRally.classList.toggle('low-will', heroSkCost > 0 && sim.allyWill < heroSkCost);
+  maskRally.style.height = `${Math.round((sim.rallyCooldown / heroMaxCd) * 100)}%`;
 
   const fireCost = sim.getWillCost(STRATAGEMS.fire.willCost);
   const fSec = sim.fireCooldown > 0 ? Math.ceil(sim.fireCooldown) : 0;
@@ -1730,6 +2220,26 @@ function syncHUD(force = false) {
   }
   btnPlotConfuse.classList.toggle('low-will', sim.allyWill < confuseCost);
   maskConfuse.style.height = `${Math.round((sim.confuseCooldown / STRATAGEMS.confuse.cooldown) * 100)}%`;
+
+  const discordCost = sim.getWillCost(STRATAGEMS.discord.willCost);
+  const dSec = sim.discordCooldown > 0 ? Math.ceil(sim.discordCooldown) : 0;
+  if (force || dSec !== lastHud.discordCd) {
+    lastHud.discordCd = dSec;
+    btnPlotDiscord.classList.toggle('cooldown', dSec > 0);
+    cdDiscord.textContent = dSec > 0 ? `${dSec}` : '';
+  }
+  btnPlotDiscord.classList.toggle('low-will', sim.allyWill < discordCost);
+  maskDiscord.style.height = `${Math.round((sim.discordCooldown / STRATAGEMS.discord.cooldown) * 100)}%`;
+
+  const ambushCost = sim.getWillCost(STRATAGEMS.ambush.willCost);
+  const aSec = sim.ambushCooldown > 0 ? Math.ceil(sim.ambushCooldown) : 0;
+  if (force || aSec !== lastHud.ambushCd) {
+    lastHud.ambushCd = aSec;
+    btnPlotAmbush.classList.toggle('cooldown', aSec > 0);
+    cdAmbush.textContent = aSec > 0 ? `${aSec}` : '';
+  }
+  btnPlotAmbush.classList.toggle('low-will', sim.allyWill < ambushCost);
+  maskAmbush.style.height = `${Math.round((sim.ambushCooldown / STRATAGEMS.ambush.cooldown) * 100)}%`;
 
   const now = performance.now();
   if (force || now - lastHud.telemetryAt > 450) {
@@ -1793,7 +2303,7 @@ function updateWorldTags(dt) {
   if (sim.enemyHero?.alive) {
     const eh = sim.enemyHero;
     worldTags.enemyHero.hp.style.width = `${Math.round((eh.hp / eh.maxHp) * 100)}%`;
-    const pt = projectTagPos(eh.x, getTerrainHeight(eh.x, eh.z) + (sim.stage.bossKey === 'luBu' ? 6.2 : 5.6), eh.z, true);
+    const pt = projectTagPos(eh.x, getTerrainHeight(eh.x, eh.z) + ((sim.enemyHeroKey || sim.stage.bossKey) === 'luBu' ? 6.2 : 5.6), eh.z, true);
     if (pt) heroTagList.push({ el: worldTags.enemyHero.el, pt });
     else applyTagTransform(worldTags.enemyHero.el, null);
   } else applyTagTransform(worldTags.enemyHero.el, null);
@@ -1930,6 +2440,10 @@ window.__TK190 = {
       paused: sim.paused,
       stageIndex: sim.stageIndex,
       battleTerrain: sim.battleTerrain,
+      allyHeroKey: sim.allyHeroKey,
+      enemyHeroKey: sim.enemyHeroKey,
+      spiesCount: worldSim.spies.length,
+      schemesDone: worldSim.schemesDone,
       turn: worldSim.turn,
       playerCities: totals.cities,
       totalCities: totals.totalCities,

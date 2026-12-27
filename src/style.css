@@ -1441,3 +1441,173 @@ body::after {
   .terrain-pill { display: none; }
 }
 
+/* ---------- 2x2 Battle Stratagems Grid (火计/扰乱/内讧/伏兵) ---------- */
+.plot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  pointer-events: auto;
+}
+.plot-grid .plot-btn { padding: 3px 7px; min-width: 64px; justify-content: center; }
+.plot-btn.plot-discord {
+  background: linear-gradient(180deg, #9c2b5e, #591636);
+  border-color: #f4a4c4;
+}
+.plot-btn.plot-ambush {
+  background: linear-gradient(180deg, #217a5e, #124737);
+  border-color: #82f0c8;
+}
+
+/* ---------- Hero Picker on Start Screen ---------- */
+.hero-picker-row { gap: 4px; flex-wrap: wrap; justify-content: center; }
+.hero-picker-row .pick-chip { padding: 3px 8px; font-size: 10.5px; }
+.hero-desc { font-size: 9.5px; color: #9cf2cd; margin-top: 1px; min-height: 13px; }
+
+/* ---------- Map Spy Badges & Confused Armies ---------- */
+.map-city-tag .spy-badge {
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(132, 56, 178, 0.92);
+  border: 1px solid #e4a8ff;
+  color: #fff6ff;
+  margin-left: 2px;
+}
+.map-army-tag.confused {
+  background: rgba(138, 28, 72, 0.94);
+  border-color: #ff9bc4;
+}
+
+/* ---------- Grand Map Scheme (计策) & Spy (细作密阁) Modals ---------- */
+.scheme-modal-card,
+.spy-modal-card {
+  width: min(600px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 10px 14px 12px;
+  gap: 6px;
+  text-align: left;
+}
+.scheme-target-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.scheme-select {
+  flex: 1;
+  min-width: 140px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(18, 14, 10, 0.9);
+  border: 1px solid rgba(236, 200, 113, 0.5);
+  color: #fff3d2;
+  font-size: 11px;
+}
+.scheme-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.scheme-card {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(236, 200, 113, 0.3);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+.scheme-card-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.scheme-card-head strong { font-family: 'Noto Serif SC', serif; font-size: 12px; color: #fff4d8; }
+.scheme-chance { font-size: 10px; font-weight: 700; color: #8ff5c6; font-variant-numeric: tabular-nums; }
+.scheme-desc { font-size: 9.5px; color: #cfc1a2; line-height: 1.25; }
+.scheme-exec-btn {
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff7e2;
+  background: linear-gradient(180deg, #b85628, #6b2b10);
+  border: 1px solid rgba(255, 212, 138, 0.6);
+}
+.scheme-exec-btn:disabled { opacity: 0.42; background: rgba(58, 52, 46, 0.72); border-color: rgba(200, 190, 165, 0.25); cursor: default; }
+
+.spy-status-strip {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(62, 28, 86, 0.44);
+  border: 1px solid rgba(212, 146, 255, 0.42);
+  font-size: 10.5px;
+  color: #f4e2ff;
+}
+.spy-ops-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.spy-op-btn {
+  padding: 6px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(218, 158, 255, 0.5);
+  background: linear-gradient(180deg, #5c2e78, #351847);
+  color: #fff6ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.spy-op-btn.danger { background: linear-gradient(180deg, #a83328, #611912); border-color: #f5b67d; }
+.spy-op-btn.jade { background: linear-gradient(180deg, #257a5a, #144734); border-color: #8cf0c8; }
+.spy-op-btn strong { font-size: 11px; }
+.spy-op-btn span { font-size: 9px; color: #edd7fa; font-variant-numeric: tabular-nums; }
+.spy-op-btn:disabled { opacity: 0.4; filter: grayscale(0.5); cursor: default; }
+
+.spy-roster-chips {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.spy-chip {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(112, 52, 148, 0.42);
+  border: 1px solid rgba(220, 156, 255, 0.48);
+  color: #f8ebff;
+}
+
+@media (max-height: 440px) and (orientation: landscape) {
+  .start-card { padding: 6px 12px 7px; gap: 2px; max-height: 96vh; overflow-y: auto; }
+  .start-card .card-era { font-size: 9px; }
+  .start-card .game-title { font-size: 21px; }
+  .start-card .grand-cta { padding: 5px 12px; font-size: 13.5px; }
+  .start-card .pick-chip { padding: 2px 7px; font-size: 9.5px; }
+  .start-card .hero-desc, .start-card .terrain-desc, .start-card .strat-desc { font-size: 8.5px; min-height: 11px; }
+  .start-card .start-bottom-row .primary-cta { padding: 5px 18px; font-size: 13.5px; }
+  .plot-grid .plot-btn { padding: 2px 6px; min-width: 56px; }
+  .scheme-modal-card, .spy-modal-card { padding: 7px 11px 8px; gap: 4px; max-height: 94vh; }
+  .scheme-card { padding: 4px 6px; gap: 2px; }
+  .spy-op-btn { padding: 4px 4px; }
+}
+
+@media (orientation: portrait) and (max-width: 560px) {
+  .scheme-grid { grid-template-columns: repeat(2, 1fr); }
+  .spy-ops-grid { grid-template-columns: repeat(2, 1fr); }
+  .plot-grid .plot-btn { min-width: 52px; padding: 2px 5px; }
+}
+
+

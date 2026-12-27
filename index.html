@@ -26,15 +26,15 @@
     <!-- 3D Projected World Labels -->
     <div id="world-labels" aria-hidden="true">
       <div class="world-tag tag-ally" id="tag-liu">
-        <span class="tag-name">刘备</span>
+        <span class="tag-name" id="tag-liu-name">刘备</span>
         <div class="tag-bar"><div class="tag-bar-fill ally" id="tag-liu-hp"></div></div>
       </div>
       <div class="world-tag tag-guanyu" id="tag-guanyu">
-        <span class="tag-name">关羽</span>
+        <span class="tag-name" id="tag-guanyu-name">关羽</span>
         <div class="tag-bar"><div class="tag-bar-fill guanyu" id="tag-guanyu-hp"></div></div>
       </div>
       <div class="world-tag tag-zhangfei" id="tag-zhangfei">
-        <span class="tag-name">张飞</span>
+        <span class="tag-name" id="tag-zhangfei-name">张飞</span>
         <div class="tag-bar"><div class="tag-bar-fill zhangfei" id="tag-zhangfei-hp"></div></div>
       </div>
       <div class="world-tag tag-gate" id="tag-gate">
@@ -68,9 +68,10 @@
       data-will="100/80"
       data-duel="0"
       data-terrain="siege"
+      data-hero="liuBei"
     >
       <div class="force-panel force-ally">
-        <div class="crest crest-ally">刘</div>
+        <div class="crest crest-ally" id="ally-crest">刘</div>
         <div class="force-meta">
           <div class="force-row">
             <span class="force-label">我军 <em class="will-tag" id="ally-will-text">气100</em></span>
@@ -173,16 +174,16 @@
 
         <div class="brother-row" role="group" aria-label="援军武将技">
           <button type="button" class="brother-btn guanyu" id="btn-summon-guanyu">
-            <span class="brother-name">关羽</span>
+            <span class="brother-name" id="name-btn-compA">关羽</span>
             <span class="brother-tag" id="tag-btn-guanyu">神将</span>
           </button>
           <button type="button" class="brother-btn zhangfei" id="btn-summon-zhangfei">
-            <span class="brother-name">张飞</span>
+            <span class="brother-name" id="name-btn-compB">张飞</span>
             <span class="brother-tag" id="tag-btn-zhangfei">威风</span>
           </button>
         </div>
 
-        <div class="plot-row" role="group" aria-label="计略指令">
+        <div class="plot-grid" role="group" aria-label="计略指令">
           <button type="button" class="plot-btn plot-fire" id="btn-plot-fire">
             <span class="plot-name">火计</span>
             <span class="plot-cost" id="cost-fire">22气</span>
@@ -194,6 +195,18 @@
             <span class="plot-cost" id="cost-confuse">18气</span>
             <span class="skill-mask" id="mask-confuse"></span>
             <span class="plot-cd" id="cd-confuse"></span>
+          </button>
+          <button type="button" class="plot-btn plot-discord" id="btn-plot-discord">
+            <span class="plot-name">内讧</span>
+            <span class="plot-cost" id="cost-discord">24气</span>
+            <span class="skill-mask" id="mask-discord"></span>
+            <span class="plot-cd" id="cd-discord"></span>
+          </button>
+          <button type="button" class="plot-btn plot-ambush" id="btn-plot-ambush">
+            <span class="plot-name">伏兵</span>
+            <span class="plot-cost" id="cost-ambush">26气</span>
+            <span class="skill-mask" id="mask-ambush"></span>
+            <span class="plot-cd" id="cd-ambush"></span>
           </button>
         </div>
 
@@ -220,8 +233,8 @@
             <span class="skill-mask" id="mask-charge"></span>
           </button>
           <button type="button" class="skill-btn skill-rally" id="btn-skill-rally">
-            <span class="skill-title">仁德<br />鼓舞</span>
-            <span class="skill-sub">+30气</span>
+            <span class="skill-title" id="label-hero-skill">仁德<br />鼓舞</span>
+            <span class="skill-sub" id="sub-hero-skill">+30气</span>
             <span class="skill-cd" id="cd-rally"></span>
             <span class="skill-mask" id="mask-rally"></span>
           </button>
@@ -244,6 +257,8 @@
         data-armies="8"
         data-order="88"
         data-officers="4"
+        data-spies="0"
+        data-schemes="0"
       >
         <div class="map-brand">
           <div class="crest crest-ally">刘</div>
@@ -255,15 +270,17 @@
 
         <div class="map-res-row">
           <span class="res-pill">城 <strong id="map-cities">1/42</strong></span>
-          <span class="res-pill">金 <strong id="map-gold">2200</strong></span>
+          <span class="res-pill">金 <strong id="map-gold">2400</strong></span>
           <span class="res-pill">粮 <strong id="map-food">12000</strong></span>
           <span class="res-pill">兵 <strong id="map-troops">14000</strong></span>
         </div>
 
         <div class="hud-utils">
+          <button type="button" class="icon-btn gold-btn" id="btn-map-scheme" title="军师计策台">计</button>
+          <button type="button" class="icon-btn gold-btn" id="btn-map-spy" title="细作密阁">谍</button>
           <button type="button" class="icon-btn gold-btn" id="btn-map-home" title="回到主城平原">主</button>
           <button type="button" class="icon-btn gold-btn" id="btn-map-overview" title="九州全景">全</button>
-          <button type="button" class="icon-btn" id="btn-map-quick3d" title="直进3D攻城战">战</button>
+          <button type="button" class="icon-btn" id="btn-map-quick3d" title="直进3D战场">战</button>
           <button type="button" class="icon-btn" id="btn-map-mute" title="开关音效">音</button>
           <button type="button" class="icon-btn" id="btn-map-menu" title="返回主菜单">返</button>
         </div>
@@ -352,6 +369,44 @@
       </div>
     </div>
 
+    <!-- Grand Map Strategic Schemes Modal (军师计策台) -->
+    <div id="map-scheme-modal" class="overlay-screen hidden">
+      <div class="lacquer-card scheme-modal-card">
+        <div class="city-modal-head">
+          <div class="city-modal-title-wrap">
+            <span class="card-era" id="scheme-modal-sub">军师计策台 · 运筹帷幄</span>
+            <strong class="city-modal-title" id="scheme-modal-title">施展计策</strong>
+          </div>
+          <button type="button" class="duel-retreat" id="btn-close-scheme-modal">返回沙盘</button>
+        </div>
+        <div class="scheme-target-row">
+          <select id="scheme-officer-select" class="scheme-select" aria-label="选择施计军师"></select>
+          <select id="scheme-target-select" class="scheme-select" aria-label="选择目标"></select>
+        </div>
+        <div class="scheme-grid" id="scheme-cards-grid"></div>
+      </div>
+    </div>
+
+    <!-- Grand Map Espionage Modal (细作密阁) -->
+    <div id="map-spy-modal" class="overlay-screen hidden">
+      <div class="lacquer-card spy-modal-card">
+        <div class="city-modal-head">
+          <div class="city-modal-title-wrap">
+            <span class="card-era" id="spy-modal-sub">细作密阁 · 暗度陈仓</span>
+            <strong class="city-modal-title" id="spy-modal-title">谍报网络</strong>
+          </div>
+          <button type="button" class="duel-retreat" id="btn-close-spy-modal">返回沙盘</button>
+        </div>
+        <div class="spy-status-strip" id="spy-status-strip"></div>
+        <div class="scheme-target-row">
+          <select id="spy-target-select" class="scheme-select" aria-label="选择潜伏城池"></select>
+          <button type="button" class="map-act-btn primary" id="btn-recruit-spy">招募细作(160金)</button>
+        </div>
+        <div class="spy-ops-grid" id="spy-ops-grid"></div>
+        <div class="spy-roster-chips" id="spy-roster-chips"></div>
+      </div>
+    </div>
+
     <!-- Grand Campaign Victory Overlay -->
     <div id="map-victory-modal" class="overlay-screen hidden">
       <div class="lacquer-card result-card">
@@ -365,17 +420,29 @@
       </div>
     </div>
 
-    <!-- Start Overlay (Grand Map Primary Entry + Multi-Terrain 3D Battle Selector) -->
+    <!-- Start Overlay (Grand Map Primary Entry + Hero + Multi-Terrain 3D Battle Selector) -->
     <div id="overlay-start" class="overlay-screen">
       <div class="lacquer-card start-card">
         <div class="card-era">初平元年 · 公元一九〇年 · 三国志11典藏系统</div>
         <h1 class="game-title">三国 · 190</h1>
 
         <button type="button" id="btn-enter-map" class="primary-cta grand-cta">
-          大地图逐鹿（42城沙盘 · 内政 · 野战）
+          大地图逐鹿（42城 · 内政 · 计策 · 谍报）
         </button>
 
-        <div class="start-divider"><span>或直入多地形 3D 战场</span></div>
+        <div class="start-divider"><span>或直入名将多地形 3D 战场</span></div>
+
+        <div class="picker-block">
+          <div class="picker-row hero-picker-row" id="hero-picker">
+            <button type="button" class="pick-chip active" data-hero="liuBei">刘备</button>
+            <button type="button" class="pick-chip" data-hero="guanYu">关羽</button>
+            <button type="button" class="pick-chip" data-hero="zhangFei">张飞</button>
+            <button type="button" class="pick-chip" data-hero="zhaoYun">赵云</button>
+            <button type="button" class="pick-chip" data-hero="xuShu">徐庶</button>
+            <button type="button" class="pick-chip" data-hero="weiYan">魏延</button>
+          </div>
+          <div class="hero-desc" id="hero-desc">刘备 · 双股剑 · 专属技【仁德鼓舞】全军回血+30气</div>
+        </div>
 
         <div class="picker-block">
           <div class="picker-row terrain-picker-row" id="terrain-picker">

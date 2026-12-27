@@ -88,6 +88,13 @@ export function createChinaMinimap({ canvas, onJumpWorld }) {
         ctx.strokeStyle = 'rgba(255,245,214,0.65)';
         ctx.lineWidth = 0.6;
         ctx.stroke();
+        if (sim.getSpyAtCity?.(s.id)) {
+          ctx.beginPath();
+          ctx.arc(px, py, (s.size === 'capital' ? 4.4 : 3.8), 0, Math.PI * 2);
+          ctx.strokeStyle = '#d38cff';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
       }
 
       // Player armies bright jade/white beacon

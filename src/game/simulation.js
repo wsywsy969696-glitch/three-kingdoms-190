@@ -85,6 +85,10 @@ export function createSimulation(onEvent = () => {}) {
     stage: STAGES[0],
     strategistId: 'jianYong',
     strategist: STRATEGISTS.jianYong,
+    allyHeroKey: 'liuBei',
+    enemyHeroKey: 'huaXiong',
+    companionAKey: 'guanYu',
+    companionBKey: 'zhangFei',
     battleTerrain: 'siege',
     terrainRule: BATTLE_TERRAINS.siege,
     getActiveFlagPos() {
@@ -93,6 +97,8 @@ export function createSimulation(onEvent = () => {}) {
 
     units: [],
     allyHero: null,
+    companionA: null,
+    companionB: null,
     guanYu: null,
     zhangFei: null,
     enemyHero: null,
@@ -130,12 +136,22 @@ export function createSimulation(onEvent = () => {}) {
     chargeCooldown: 0,
     rallyTimer: 0,
     rallyCooldown: 0,
+    heroSkillMaxCd: SKILLS.rally.cooldown,
     fireCooldown: 0,
     confuseCooldown: 0,
+    discordCooldown: 0,
+    ambushCooldown: 0,
+    allyShieldTimer: 0,
+    allyCritBuffTimer: 0,
+    siegeBuffTimer: 0,
+    heroHasteTimer: 0,
+    companionAUsed: false,
+    companionBUsed: false,
     guanYuUsed: false,
     zhangFeiUsed: false,
     skillPulse: 0,
     skillPulseType: 'charge',
+    skillPulseColor: null,
     skillPulsePos: { x: 0, z: 0 },
     focusTarget: null,
 
@@ -175,8 +191,37 @@ export function createSimulation(onEvent = () => {}) {
       return Math.round(baseCost * (this.strategist?.willCostMult ?? 1.0));
     },
 
+    getPlotRadiusMult() {
+      const heroBoost = this.allyHeroKey === 'xuShu' || this.allyHeroKey === 'maLiang' ? 1.2 : 1.0;
+      return (this.strategist?.plotRadiusMult || 1.0) * heroBoost;
+    },
+
+    getPlotSuccessBonus() {
+      return (this.strategist?.plotSuccessBonus || 0) + (this.allyHeroKey === 'xuShu' || this.allyHeroKey === 'maLiang' ? 0.15 : 0);
+    },
+
+    getHeroStats(officerKey, team) {
+      if (officerKey === 'liuBei' && team === 'ally') return UNIT_STATS.allyHero;
+      if (officerKey === 'guanYu' && team === 'ally') return UNIT_STATS.guanYu;
+      if (officerKey === 'zhangFei' && team === 'ally') return UNIT_STATS.zhangFei;
+      if (officerKey === 'huaXiong' && team === 'enemy') return UNIT_STATS.enemyHero;
+      if (officerKey === 'luBu' && team === 'enemy') return UNIT_STATS.luBu;
+      const o = OFFICERS[officerKey] || (team === 'ally' ? OFFICERS.liuBei : OFFICERS.huaXiong);
+      const isRanged = officerKey === 'huangZhong';
+      return {
+        label: o.name,
+        hp: Math.round(370 + o.lead * 2.1 + o.war * 0.9),
+        atk: Math.round(20 + o.war * 0.24 + o.int * 0.08),
+        def: 1.05 + o.lead * 0.0032,
+        speed: 8.6 + (o.war > 85 ? 1.3 : o.int > 85 ? 0.4 : 0.7),
+        range: isRanged ? 22.0 : 3.1,
+        atkCd: isRanged ? 1.35 : 0.85,
+        radius: 1.1,
+      };
+    },
+
     spawnUnit(opts) {
-      const stats = UNIT_STATS[opts.statKey];
+      const stats = opts.customStats || UNIT_STATS[opts.statKey];
       const hpMult = opts.hpMult ?? 1.0;
       const atkMult = opts.atkMult ?? 1.0;
       const u = {
@@ -209,6 +254,9 @@ export function createSimulation(onEvent = () => {}) {
         hitFlash: 0,
         stunTimer: 0,
         confuseTimer: 0,
+        discordTimer: 0,
+        shieldTimer: 0,
+        defDebuffTimer: 0,
         burnTimer: 0,
         attackLunge: 0,
         animPhase: Math.random() * Math.PI * 2,
@@ -234,6 +282,17 @@ export function createSimulation(onEvent = () => {}) {
       this.battleTerrain = BATTLE_TERRAINS[tId] ? tId : 'siege';
       this.terrainRule = BATTLE_TERRAINS[this.battleTerrain];
 
+      const mapAlly = opts.mapBattle?.allyOfficerKey;
+      const optAlly = opts.allyHeroKey;
+      this.allyHeroKey = OFFICERS[mapAlly] ? mapAlly : OFFICERS[optAlly] ? optAlly : 'liuBei';
+
+      const mapBoss = opts.mapBattle?.bossKey;
+      const optBoss = opts.enemyHeroKey;
+      this.enemyHeroKey = OFFICERS[mapBoss] ? mapBoss : OFFICERS[optBoss] ? optBoss : this.stage.bossKey;
+
+      this.companionAKey = this.allyHeroKey === 'guanYu' ? 'zhaoYun' : 'guanYu';
+      this.companionBKey = this.allyHeroKey === 'zhangFei' ? 'liuBei' : 'zhangFei';
+
       this.paused = false;
       this.units = [];
       this.arrows = [];
@@ -251,13 +310,18 @@ export function createSimulation(onEvent = () => {}) {
       this.formationPulse = 0;
       this.formationTime = { snake: 0, square: 0, wedge: 0 };
 
+      this.companionA = null;
+      this.companionB = null;
       this.guanYu = null;
       this.zhangFei = null;
+      this.companionAUsed = false;
+      this.companionBUsed = false;
       this.guanYuUsed = false;
       this.zhangFeiUsed = false;
 
       this.allyWill = this.strategist.initialWill;
-      this.enemyWill = this.stage.initialEnemyWill;
+      const willPen = opts.mapBattle?.enemyWillPenalty || 0;
+      this.enemyWill = clamp(this.stage.initialEnemyWill - willPen, 15, 100);
       this.allyNearDrum = false;
       this.duelAvailable = false;
       this.duelDone = false;
@@ -265,13 +329,15 @@ export function createSimulation(onEvent = () => {}) {
       this.duelCamTarget = null;
 
       const isSiege = this.battleTerrain === 'siege';
-      const customGate = !isSiege
+      const gateMult = opts.mapBattle?.gateHpMult ?? 1.0;
+      const baseGate = !isSiege
         ? 0
         : this.mapBattle
           ? Math.max(1250, Math.min(2800, Math.round(this.mapBattle.enemyTroops * 0.28)))
           : this.stage.gateMaxHp;
+      const customGate = !isSiege ? 0 : Math.max(450, Math.round(baseGate * gateMult));
       this.gateHp = customGate;
-      this.gateMaxHp = customGate;
+      this.gateMaxHp = baseGate;
       this.gateStageWarned = 0;
       this.smokeTimer = 0;
       this.flagCapture = 0;
@@ -279,13 +345,22 @@ export function createSimulation(onEvent = () => {}) {
       this.flagAllyDom = false;
       this.flagSupplyCut = false;
 
+      const heroSkillCfg = OFFICERS[this.allyHeroKey]?.activeSkill;
+      this.heroSkillMaxCd = heroSkillCfg?.cooldown ?? SKILLS.rally.cooldown;
       this.chargeTimer = 0;
       this.chargeCooldown = 0;
       this.rallyTimer = 0;
       this.rallyCooldown = 0;
       this.fireCooldown = 0;
       this.confuseCooldown = 0;
+      this.discordCooldown = 0;
+      this.ambushCooldown = 0;
+      this.allyShieldTimer = 0;
+      this.allyCritBuffTimer = 0;
+      this.siegeBuffTimer = 0;
+      this.heroHasteTimer = 0;
       this.skillPulse = 0;
+      this.skillPulseColor = null;
       this.skillPulsePos = { x: 0, z: 27 };
       this.focusTarget = null;
 
@@ -300,15 +375,16 @@ export function createSimulation(onEvent = () => {}) {
       lastCounterToast = 0;
       lastCutinTime = -10;
 
-      // Spawn Liu Bei & army at southern camp
+      // Spawn active Allied Commander & army at southern camp
       const startX = 0;
       const startZ = 27;
       this.allyHero = this.spawnUnit({
         team: 'ally',
         type: 'Hero',
-        statKey: 'allyHero',
+        customStats: this.getHeroStats(this.allyHeroKey, 'ally'),
         isHero: true,
-        heroKey: 'liuBei',
+        heroKey: this.allyHeroKey,
+        squad: 'army',
         x: startX,
         z: startZ,
       });
@@ -388,14 +464,13 @@ export function createSimulation(onEvent = () => {}) {
         });
       }
 
-      // Enemy 4: Gate Guard Infantry + Enemy General (华雄 / 吕布)
-      const isLuBu = this.stage.bossKey === 'luBu';
+      // Enemy 4: Gate Guard Infantry + Bespoke Enemy General
       this.enemyHero = this.spawnUnit({
         team: 'enemy',
         type: 'Hero',
-        statKey: isLuBu ? 'luBu' : 'enemyHero',
+        customStats: this.getHeroStats(this.enemyHeroKey, 'enemy'),
         isHero: true,
-        heroKey: this.stage.bossKey,
+        heroKey: this.enemyHeroKey,
         squad: 'gateGuard',
         hpMult: 1.0,
         atkMult: 1.0,
@@ -627,7 +702,7 @@ export function createSimulation(onEvent = () => {}) {
 
       const hx = this.allyHero.x;
       const hz = this.allyHero.z;
-      const radius = STRATAGEMS.fire.radius * (this.strategist.plotRadiusMult || 1.0);
+      const radius = STRATAGEMS.fire.radius * this.getPlotRadiusMult();
 
       // Smart target: prefer nearby unexploded fire orb, else nearest enemy, else gate
       let bestOrb = null;
@@ -660,6 +735,7 @@ export function createSimulation(onEvent = () => {}) {
       this.spawnFireZone(tx, tz, radius, STRATAGEMS.fire.duration);
       this.skillPulse = 0.85;
       this.skillPulseType = 'fire';
+      this.skillPulseColor = null;
       this.skillPulsePos = { x: tx, z: tz };
       this.changeWill('enemy', -STRATAGEMS.fire.willDrain);
 
@@ -682,7 +758,7 @@ export function createSimulation(onEvent = () => {}) {
         kind: 'fire',
       });
       this.emit('cutin', {
-        officerId: 'liuBei',
+        officerId: this.allyHeroKey,
         char: this.strategist.char,
         name: this.strategist.name,
         skill: chained ? '计略 · 火球连锁' : '计略 · 火计大成',
@@ -751,14 +827,14 @@ export function createSimulation(onEvent = () => {}) {
 
       const hx = this.allyHero.x;
       const hz = this.allyHero.z;
-      const radius = STRATAGEMS.confuse.radius * (this.strategist.plotRadiusMult || 1.0);
+      const radius = STRATAGEMS.confuse.radius * this.getPlotRadiusMult();
       const tgt = findNearestUnit(this, hx, hz, 'enemy', 28);
       const cx = tgt ? tgt.x : hx + Math.sin(this.headingYaw) * 10;
       const cz = tgt ? tgt.z : hz + Math.cos(this.headingYaw) * 10;
 
-      const allyInt = Math.max(OFFICERS.liuBei.int, this.strategist.int);
-      const enemyInt = OFFICERS[this.stage.bossKey]?.int ?? 54;
-      const baseChance = clamp(0.66 + (allyInt - enemyInt) * 0.008 + (this.strategist.plotSuccessBonus || 0), 0.55, 0.96);
+      const allyInt = Math.max(OFFICERS[this.allyHeroKey]?.int ?? 76, this.strategist.int);
+      const enemyInt = OFFICERS[this.enemyHeroKey]?.int ?? 54;
+      const baseChance = clamp(0.66 + (allyInt - enemyInt) * 0.008 + this.getPlotSuccessBonus(), 0.55, 0.96);
       const dur = STRATAGEMS.confuse.duration + (this.strategist.confuseBonusSec || 0);
 
       let affected = 0;
@@ -776,6 +852,7 @@ export function createSimulation(onEvent = () => {}) {
       this.changeWill('enemy', -STRATAGEMS.confuse.willDrain);
       this.skillPulse = 0.85;
       this.skillPulseType = 'confuse';
+      this.skillPulseColor = null;
       this.skillPulsePos = { x: cx, z: cz };
       this.spawnBurst(cx, getTerrainHeight(cx, cz) + 2.0, cz, 22, 0x9a88ff, 5.8);
       this.emit('confuse', {});
@@ -787,7 +864,7 @@ export function createSimulation(onEvent = () => {}) {
         kind: 'confuse',
       });
       this.emit('cutin', {
-        officerId: 'liuBei',
+        officerId: this.allyHeroKey,
         char: this.strategist.char,
         name: this.strategist.name,
         skill: '计略 · 扰乱',
@@ -799,196 +876,481 @@ export function createSimulation(onEvent = () => {}) {
       return true;
     },
 
-    triggerRally() {
-      if (this.phase !== 'playing' || this.paused || this.rallyCooldown > 0 || !this.allyHero?.alive) return false;
-      this.rallyTimer = SKILLS.rally.duration;
-      this.rallyCooldown = SKILLS.rally.cooldown;
-      this.skillPulse = 0.85;
-      this.skillPulseType = 'rally';
-      this.skillPulsePos = { x: this.allyHero.x, z: this.allyHero.z };
+    // San11 Stratagem: 内讧 (Discord — enemies turn and attack each other!)
+    triggerDiscordPlot() {
+      if (this.phase !== 'playing' || this.paused || this.discordCooldown > 0 || !this.allyHero?.alive) return false;
+      const cost = this.getWillCost(STRATAGEMS.discord.willCost);
+      if (this.allyWill < cost) {
+        this.emit('toast', { text: `内讧需 ${cost} 气力！`, tone: 'warn' });
+        return false;
+      }
+      this.changeWill('ally', -cost);
+      this.discordCooldown = STRATAGEMS.discord.cooldown;
+      this.stratagemCount++;
 
-      this.changeWill('ally', SKILLS.rally.willGain);
-      const healRatio = SKILLS.rally.healRatio * (this.strategist.healBonusMult || 1.0);
       const hx = this.allyHero.x;
       const hz = this.allyHero.z;
+      const radius = STRATAGEMS.discord.radius * this.getPlotRadiusMult();
+      const tgt = findNearestUnit(this, hx, hz, 'enemy', 30);
+      const cx = tgt ? tgt.x : hx + Math.sin(this.headingYaw) * 12;
+      const cz = tgt ? tgt.z : hz + Math.cos(this.headingYaw) * 12;
+
+      const allyInt = Math.max(OFFICERS[this.allyHeroKey]?.int ?? 76, this.strategist.int);
+      const enemyInt = OFFICERS[this.enemyHeroKey]?.int ?? 54;
+      const chance = clamp(0.62 + (allyInt - enemyInt) * 0.008 + this.getPlotSuccessBonus(), 0.52, 0.95);
+      const dur = STRATAGEMS.discord.duration;
+
+      let affected = 0;
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
-        if (!u.alive || u.immobile) continue;
-        if (u.team === 'ally') {
-          u.hp = Math.min(u.maxHp, u.hp + u.maxHp * healRatio);
-          u.stunTimer = 0;
+        if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+        if (Math.hypot(u.x - cx, u.z - cz) <= radius && (Math.random() < chance || (u.isHero && affected === 0))) {
+          u.discordTimer = Math.max(u.discordTimer, u.isHero ? dur * 0.65 : dur);
           u.confuseTimer = 0;
-          if (Math.random() < 0.45) {
-            this.spawnBurst(u.x, getTerrainHeight(u.x, u.z) + 1.4, u.z, 2, 0x74f5be, 2.2);
+          affected++;
+        }
+      }
+
+      this.changeWill('enemy', -STRATAGEMS.discord.willDrain);
+      this.skillPulse = 0.85;
+      this.skillPulseType = 'discord';
+      this.skillPulseColor = 0xe04884;
+      this.skillPulsePos = { x: cx, z: cz };
+      this.spawnBurst(cx, getTerrainHeight(cx, cz) + 2.0, cz, 24, 0xf06292, 6.4);
+      this.emit('confuse', {});
+      this.emit('floatText', {
+        x: cx,
+        y: getTerrainHeight(cx, cz) + 4.2,
+        z: cz,
+        text: affected > 0 ? `内讧 · 自相残杀${affected}!` : '离间内讧!',
+        kind: 'confuse',
+      });
+      this.emit('cutin', {
+        officerId: this.allyHeroKey,
+        char: this.strategist.char,
+        name: this.strategist.name,
+        skill: '计略 · 内讧',
+        quote: affected > 0 ? `离间奏效，${affected}名敌兵倒戈互攻！` : '巧布谣言，挑动敌营自乱！',
+        tone: 'confuse',
+        force: true,
+      });
+      this.emit('toast', { text: `内讧生效：${affected} 名敌军自相残杀！`, tone: 'warn' });
+      return true;
+    },
+
+    // San11 Stratagem: 伏兵 (Ambush — surprise damage + stun + spawns 4 allied infantry ambushers!)
+    triggerAmbushPlot() {
+      if (this.phase !== 'playing' || this.paused || this.ambushCooldown > 0 || !this.allyHero?.alive) return false;
+      const cost = this.getWillCost(STRATAGEMS.ambush.willCost);
+      if (this.allyWill < cost) {
+        this.emit('toast', { text: `伏兵需 ${cost} 气力！`, tone: 'warn' });
+        return false;
+      }
+      this.changeWill('ally', -cost);
+      this.ambushCooldown = STRATAGEMS.ambush.cooldown;
+      this.stratagemCount++;
+
+      const hx = this.allyHero.x;
+      const hz = this.allyHero.z;
+      const tgt = findNearestUnit(this, hx, hz, 'enemy', 30);
+      const ax = clamp(tgt ? tgt.x : hx + Math.sin(this.headingYaw) * 11, -WORLD.playHalfX + 6, WORLD.playHalfX - 6);
+      const az = clamp(tgt ? tgt.z : hz + Math.cos(this.headingYaw) * 11, -WORLD.playHalfZ + 8, WORLD.playHalfZ - 6);
+      const forestBonus = this.battleTerrain === 'forest' ? 1.5 : 1.0;
+
+      let hitCount = 0;
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
+        if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+        if (Math.hypot(u.x - ax, u.z - az) <= STRATAGEMS.ambush.radius) {
+          this.applyDamage(u, STRATAGEMS.ambush.burstDmg * forestBonus, false, 'Infantry');
+          if (u.alive) u.stunTimer = Math.max(u.stunTimer, STRATAGEMS.ambush.stunDuration);
+          hitCount++;
+        }
+      }
+
+      // Cap spawned ambush infantry to match allyInfantry InstancedMesh pool (44 max)
+      let currentAllyInf = 0;
+      for (const u of this.units) {
+        if (u.alive && u.team === 'ally' && u.type === 'Infantry') currentAllyInf++;
+      }
+      const canSpawn = Math.max(0, Math.min(STRATAGEMS.ambush.spawnCount, 44 - currentAllyInf));
+      for (let k = 0; k < canSpawn; k++) {
+        const ang = (k / Math.max(1, canSpawn)) * Math.PI * 2 + 0.4;
+        this.spawnUnit({
+          team: 'ally',
+          type: 'Infantry',
+          statKey: 'allyInfantry',
+          slotIndex: k,
+          slotCount: 4,
+          x: clamp(ax + Math.cos(ang) * 2.8, -WORLD.playHalfX + 4, WORLD.playHalfX - 4),
+          z: clamp(az + Math.sin(ang) * 2.8, -WORLD.playHalfZ + 6, WORLD.playHalfZ - 4),
+        });
+      }
+      this.allyStartCount += canSpawn;
+      this.recountUnits();
+
+      this.changeWill('enemy', -STRATAGEMS.ambush.willDrain);
+      this.skillPulse = 0.85;
+      this.skillPulseType = 'ambush';
+      this.skillPulseColor = 0x44d9a6;
+      this.skillPulsePos = { x: ax, z: az };
+      this.spawnBurst(ax, getTerrainHeight(ax, az) + 1.6, az, 24, 0x44d9a6, 6.6);
+      this.emit('drum', {});
+      this.emit('floatText', {
+        x: ax,
+        y: getTerrainHeight(ax, az) + 4.2,
+        z: az,
+        text: `伏兵突袭 +${canSpawn}兵!`,
+        kind: 'heal',
+      });
+      this.emit('cutin', {
+        officerId: this.allyHeroKey,
+        char: this.strategist.char,
+        name: this.strategist.name,
+        skill: '计略 · 伏兵',
+        quote: forestBonus > 1 ? '密林伏兵四起，一举重创敌军！' : `伏兵奇袭命中 ${hitCount} 队敌军！`,
+        tone: 'ally',
+        force: true,
+      });
+      this.emit('toast', { text: `伏兵现身：突袭${hitCount}敌并增援${canSpawn}名伏兵！`, tone: 'jade' });
+      return true;
+    },
+
+    // Individual Signature Active Skill for all 11 Allied Officers
+    triggerHeroSkill() {
+      if (this.phase !== 'playing' || this.paused || this.rallyCooldown > 0 || !this.allyHero?.alive) return false;
+      const hk = this.allyHeroKey;
+      const officer = OFFICERS[hk] || OFFICERS.liuBei;
+      const sk = officer.activeSkill || OFFICERS.liuBei.activeSkill;
+      const cost = this.getWillCost(sk.willCost || 0);
+      if (cost > 0 && this.allyWill < cost) {
+        this.emit('toast', { text: `${sk.name}需 ${cost} 气力！`, tone: 'warn' });
+        return false;
+      }
+
+      if (cost > 0) this.changeWill('ally', -cost);
+      this.heroSkillMaxCd = sk.cooldown;
+      this.rallyCooldown = sk.cooldown;
+      this.rallyTimer = 5.5;
+      const hx = this.allyHero.x;
+      const hz = this.allyHero.z;
+      this.skillPulse = 0.85;
+      this.skillPulseType = 'rally';
+      this.skillPulseColor = sk.colorHex || 0x74f5be;
+      this.skillPulsePos = { x: hx, z: hz };
+
+      if (hk === 'guanYu') {
+        const tgt = findNearestUnit(this, hx, hz, 'enemy', 22);
+        const cx = tgt ? hx * 0.45 + tgt.x * 0.55 : hx + Math.sin(this.headingYaw) * 4;
+        const cz = tgt ? hz * 0.45 + tgt.z * 0.55 : hz + Math.cos(this.headingYaw) * 4;
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+          if (Math.hypot(u.x - cx, u.z - cz) <= 10.5) {
+            this.applyDamage(u, u.isHero ? 210 : 165, false, 'Hero', true);
           }
-        } else {
+        }
+        if (this.gateHp > 0 && Math.hypot(cx - WORLD.gateHitPos.x, cz - WORLD.gateHitPos.z) < 13) {
+          this.damageGate(220);
+        }
+        this.changeWill('enemy', -14);
+        this.emit('heroSlash', { x: cx, z: cz, yaw: this.headingYaw, color: sk.colorHex, scale: 2.5 });
+        this.emit('guanyu', {});
+      } else if (hk === 'zhangFei') {
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
           const dx = u.x - hx;
           const dz = u.z - hz;
           const d = Math.hypot(dx, dz);
-          if (d > 0.01 && d < SKILLS.rally.knockbackRadius) {
-            const push = (1 - d / SKILLS.rally.knockbackRadius) * 4.2;
-            u.x += (dx / d) * push;
-            u.z += (dz / d) * push;
-            u.hitFlash = 0.16;
+          if (d <= 16) {
+            this.applyDamage(u, 80, false, 'Hero');
+            if (u.alive) {
+              u.stunTimer = Math.max(u.stunTimer, 3.0);
+              if (d > 0.01) {
+                const p = (1 - d / 16) * 6.0;
+                u.x += (dx / d) * p;
+                u.z += (dz / d) * p;
+              }
+            }
           }
         }
+        this.changeWill('enemy', -24);
+        this.emit('heroSlash', { x: hx, z: hz, yaw: this.headingYaw, color: sk.colorHex, scale: 2.6 });
+        this.emit('zhangfei', {});
+      } else if (hk === 'zhaoYun') {
+        this.allyHero.hp = Math.min(this.allyHero.maxHp, this.allyHero.hp + this.allyHero.maxHp * 0.35);
+        this.allyHero.shieldTimer = 6.0;
+        this.allyHero.stunTimer = 0;
+        this.allyHero.confuseTimer = 0;
+        this.heroHasteTimer = 6.0;
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+          if (Math.hypot(u.x - hx, u.z - hz) <= 10.0) {
+            this.applyDamage(u, 115, false, 'Cavalry', true);
+          }
+        }
+        this.emit('heroSlash', { x: hx, z: hz, yaw: this.headingYaw, color: sk.colorHex, scale: 2.35 });
+        this.emit('charge', {});
+      } else if (hk === 'weiYan') {
+        this.heroHasteTimer = 5.0;
+        let totalDealt = 0;
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+          if (Math.hypot(u.x - hx, u.z - hz) <= 11.0) {
+            this.applyDamage(u, 130, false, 'Hero', true);
+            totalDealt += 130;
+          }
+        }
+        this.allyHero.hp = Math.min(this.allyHero.maxHp, this.allyHero.hp + Math.min(this.allyHero.maxHp * 0.4, totalDealt * 0.25));
+        this.emit('heroSlash', { x: hx, z: hz, yaw: this.headingYaw, color: sk.colorHex, scale: 2.4 });
+        this.emit('crit', {});
+      } else if (hk === 'chenDao') {
+        this.allyShieldTimer = 5.5;
+        for (const u of this.units) {
+          if (!u.alive || u.immobile) continue;
+          if (u.team === 'ally') {
+            u.shieldTimer = 5.5;
+            u.stunTimer = 0;
+          } else {
+            const dx = u.x - hx;
+            const dz = u.z - hz;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.01 && d < 12) {
+              const p = (1 - d / 12) * 5.0;
+              u.x += (dx / d) * p;
+              u.z += (dz / d) * p;
+              u.stunTimer = Math.max(u.stunTimer, 1.4);
+            }
+          }
+        }
+        this.emit('rally', {});
+      } else if (hk === 'xuShu') {
+        const tgt = findNearestUnit(this, hx, hz, 'enemy', 28);
+        const cx = tgt ? tgt.x : hx + Math.sin(this.headingYaw) * 11;
+        const cz = tgt ? tgt.z : hz + Math.cos(this.headingYaw) * 11;
+        this.skillPulsePos = { x: cx, z: cz };
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy') continue;
+          if (Math.hypot(u.x - cx, u.z - cz) <= 14.0) {
+            u.confuseTimer = Math.max(u.confuseTimer, 4.0);
+            u.defDebuffTimer = Math.max(u.defDebuffTimer, 5.0);
+          }
+        }
+        this.changeWill('enemy', -16);
+        this.emit('confuse', {});
+      } else if (hk === 'jianYong') {
+        this.changeWill('ally', 32);
+        this.chargeCooldown = Math.max(0, this.chargeCooldown - 2.5);
+        this.fireCooldown = Math.max(0, this.fireCooldown - 2.5);
+        this.confuseCooldown = Math.max(0, this.confuseCooldown - 2.5);
+        this.discordCooldown = Math.max(0, this.discordCooldown - 2.5);
+        this.ambushCooldown = Math.max(0, this.ambushCooldown - 2.5);
+        for (const u of this.units) {
+          if (u.alive && u.team === 'ally') u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.18);
+        }
+        this.emit('rally', {});
+      } else if (hk === 'miZhu') {
+        this.changeWill('ally', 22);
+        this.siegeBuffTimer = 6.0;
+        for (const u of this.units) {
+          if (u.alive && u.team === 'ally') u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.42);
+        }
+        this.emit('rally', {});
+      } else if (hk === 'sunQian') {
+        const tgt = findNearestUnit(this, hx, hz, 'enemy', 26);
+        const cx = tgt ? tgt.x : hx + Math.sin(this.headingYaw) * 10;
+        const cz = tgt ? tgt.z : hz + Math.cos(this.headingYaw) * 10;
+        this.spawnFireZone(cx - 4.5, cz, 8.2, 6.5);
+        this.spawnFireZone(cx + 4.5, cz - 2.5, 8.2, 6.5);
+        for (const orb of this.fireOrbs) {
+          if (orb.alive && Math.hypot(orb.x - cx, orb.z - cz) < 16) this.detonateFireOrb(orb);
+        }
+        for (const u of this.units) {
+          if (u.alive && u.team === 'enemy' && Math.hypot(u.x - cx, u.z - cz) < 13) {
+            u.burnTimer = 3.5;
+            u.confuseTimer = Math.max(u.confuseTimer, 2.5);
+          }
+        }
+        this.emit('fire', {});
+      } else if (hk === 'maLiang') {
+        this.allyCritBuffTimer = 6.0;
+        this.changeWill('enemy', -16);
+        for (const u of this.units) {
+          if (u.alive && u.team === 'ally') {
+            u.stunTimer = 0;
+            u.confuseTimer = 0;
+            u.burnTimer = 0;
+          }
+        }
+        this.emit('rally', {});
+      } else {
+        // Default Liu Bei: 仁德鼓舞
+        this.changeWill('ally', SKILLS.rally.willGain);
+        const healRatio = SKILLS.rally.healRatio * (this.strategist.healBonusMult || 1.0);
+        for (let i = 0; i < this.units.length; i++) {
+          const u = this.units[i];
+          if (!u.alive || u.immobile) continue;
+          if (u.team === 'ally') {
+            u.hp = Math.min(u.maxHp, u.hp + u.maxHp * healRatio);
+            u.stunTimer = 0;
+            u.confuseTimer = 0;
+          } else {
+            const dx = u.x - hx;
+            const dz = u.z - hz;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.01 && d < SKILLS.rally.knockbackRadius) {
+              const push = (1 - d / SKILLS.rally.knockbackRadius) * 4.2;
+              u.x += (dx / d) * push;
+              u.z += (dz / d) * push;
+              u.hitFlash = 0.16;
+            }
+          }
+        }
+        this.emit('rally', {});
       }
-      this.spawnBurst(hx, getTerrainHeight(hx, hz) + 1.6, hz, 22, 0x7df7c5, 6.0);
-      this.emit('floatText', { x: hx, y: getTerrainHeight(hx, hz) + 4.0, z: hz, text: '仁德回气 +30', kind: 'heal' });
-      this.emit('rally', {});
-      this.emit('toast', { text: '仁德鼓舞：气力 +30，全军回血驱散异常！', tone: 'jade' });
+
+      this.spawnBurst(hx, getTerrainHeight(hx, hz) + 1.6, hz, 24, sk.colorHex || 0x7df7c5, 6.4);
+      this.emit('floatText', { x: hx, y: getTerrainHeight(hx, hz) + 4.1, z: hz, text: sk.name, kind: 'hero' });
+      this.emit('cutin', {
+        officerId: hk,
+        char: officer.char,
+        name: officer.name,
+        skill: `武将技 · ${sk.name}`,
+        quote: officer.critQuote,
+        tone: 'ally',
+        force: true,
+      });
+      this.emit('toast', { text: `${officer.name}施展「${sk.name}」：${sk.short}！`, tone: 'jade' });
+      return true;
+    },
+
+    triggerRally() {
+      return this.triggerHeroSkill();
+    },
+
+    summonCompanion(slot = 'A') {
+      if (this.phase !== 'playing' || this.paused || !this.allyHero?.alive) return false;
+      const isA = slot === 'A';
+      if (isA ? this.companionAUsed : this.companionBUsed) return false;
+      if (isA) {
+        this.companionAUsed = true;
+        this.guanYuUsed = true;
+      } else {
+        this.companionBUsed = true;
+        this.zhangFeiUsed = true;
+      }
+
+      const compKey = isA ? this.companionAKey : this.companionBKey;
+      const off = OFFICERS[compKey] || (isA ? OFFICERS.guanYu : OFFICERS.zhangFei);
+      const hx = this.allyHero.x;
+      const hz = this.allyHero.z;
+      const sx = hx + Math.sin(this.headingYaw) * 3.8 + (isA ? 2.4 : -2.4);
+      const sz = hz + Math.cos(this.headingYaw) * 3.8;
+
+      const unit = this.spawnUnit({
+        team: 'ally',
+        type: 'Hero',
+        customStats: this.getHeroStats(compKey, 'ally'),
+        isHero: true,
+        heroKey: compKey,
+        squad: isA ? 'brotherA' : 'brotherB',
+        x: sx,
+        z: sz,
+      });
+      unit.yaw = this.headingYaw;
+      unit.attackLunge = 1.0;
+
+      if (isA) {
+        this.companionA = unit;
+        this.guanYu = unit;
+      } else {
+        this.companionB = unit;
+        this.zhangFei = unit;
+      }
+
+      this.allyStartCount += 1;
+      this.changeWill('ally', 10);
+      this.skillPulse = 0.85;
+      this.skillPulseType = isA ? 'guanyu' : 'zhangfei';
+      this.skillPulseColor = off.activeSkill?.colorHex || (isA ? 0x4ef5b5 : 0xf5b342);
+      this.skillPulsePos = { x: sx, z: sz };
+
+      if (compKey === 'zhangFei') {
+        const cfg = BROTHER_SKILLS.zhangFei;
+        this.changeWill('enemy', -cfg.willDrain);
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+          const dx = u.x - sx;
+          const dz = u.z - sz;
+          const d = Math.hypot(dx, dz);
+          if (d <= cfg.roarRadius) {
+            this.applyDamage(u, cfg.roarDmg, false);
+            if (u.alive) {
+              u.stunTimer = Math.max(u.stunTimer, cfg.stunDuration);
+              if (d > 0.01) {
+                const push = (1 - d / cfg.roarRadius) * cfg.knockback;
+                u.x += (dx / d) * push;
+                u.z += (dz / d) * push;
+              }
+            }
+          }
+        }
+        this.emit('zhangfei', {});
+      } else if (compKey === 'liuBei') {
+        this.changeWill('ally', 20);
+        for (const u of this.units) {
+          if (u.alive && u.team === 'ally') u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.25);
+        }
+        this.emit('rally', {});
+      } else {
+        const cfg = BROTHER_SKILLS.guanYu;
+        this.changeWill('enemy', -10);
+        const tgt = findNearestUnit(this, hx, hz, 'enemy', 22);
+        const cleaveX = tgt ? sx * 0.45 + tgt.x * 0.55 : sx;
+        const cleaveZ = tgt ? sz * 0.45 + tgt.z * 0.55 : sz;
+        this.skillPulsePos = { x: cleaveX, z: cleaveZ };
+        for (const u of this.units) {
+          if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
+          if (Math.hypot(u.x - cleaveX, u.z - cleaveZ) <= cfg.cleaveRadius) {
+            this.applyDamage(u, u.isHero ? cfg.bossBonus : cfg.cleaveDmg, false);
+          }
+        }
+        if (this.gateHp > 0 && Math.hypot(cleaveX - WORLD.gateHitPos.x, cleaveZ - WORLD.gateHitPos.z) < 12.5) {
+          this.damageGate(cfg.bossBonus * (this.strategist.siegeBonusMult || 1.0));
+        }
+        this.emit('heroSlash', { x: cleaveX, z: cleaveZ, yaw: this.headingYaw, color: this.skillPulseColor, scale: 2.35 });
+        this.emit('guanyu', {});
+      }
+
+      this.spawnBurst(sx, getTerrainHeight(sx, sz) + 1.8, sz, 26, this.skillPulseColor, 7.2);
+      this.emit('floatText', { x: sx, y: getTerrainHeight(sx, sz) + 4.4, z: sz, text: `${off.name}驰援!`, kind: 'hero' });
+      this.emit('cutin', {
+        officerId: compKey,
+        char: off.char,
+        name: off.name,
+        skill: `援军 · ${off.skillName}`,
+        quote: off.critQuote,
+        tone: 'ally',
+        force: true,
+      });
+      this.emit('toast', { text: `${off.name}驰援登场：${off.activeSkill?.name || off.skillName}！`, tone: 'jade' });
+      this.recountUnits();
       return true;
     },
 
     summonGuanYu() {
-      if (this.phase !== 'playing' || this.paused || this.guanYuUsed || !this.allyHero?.alive) return false;
-      this.guanYuUsed = true;
-
-      const hx = this.allyHero.x;
-      const hz = this.allyHero.z;
-      const targetEnemy = findNearestUnit(this, hx, hz, 'enemy', 22);
-      const sx = hx + Math.sin(this.headingYaw) * 3.8 + 2.4;
-      const sz = hz + Math.cos(this.headingYaw) * 3.8;
-      const cleaveX = targetEnemy ? sx * 0.45 + targetEnemy.x * 0.55 : sx;
-      const cleaveZ = targetEnemy ? sz * 0.45 + targetEnemy.z * 0.55 : sz;
-
-      this.guanYu = this.spawnUnit({
-        team: 'ally',
-        type: 'Hero',
-        statKey: 'guanYu',
-        isHero: true,
-        heroKey: 'guanYu',
-        squad: 'brother',
-        x: sx,
-        z: sz,
-      });
-      this.guanYu.yaw = this.headingYaw;
-      this.guanYu.attackLunge = 1.0;
-
-      this.allyStartCount += 1;
-      this.changeWill('ally', 10);
-      this.changeWill('enemy', -8);
-
-      this.skillPulse = 0.85;
-      this.skillPulseType = 'guanyu';
-      this.skillPulsePos = { x: cleaveX, z: cleaveZ };
-
-      const cfg = BROTHER_SKILLS.guanYu;
-      for (let i = 0; i < this.units.length; i++) {
-        const u = this.units[i];
-        if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
-        const d = Math.hypot(u.x - cleaveX, u.z - cleaveZ);
-        if (d <= cfg.cleaveRadius) {
-          this.applyDamage(u, u.isHero ? cfg.bossBonus : cfg.cleaveDmg, false);
-        }
-      }
-      if (this.gateHp > 0 && Math.hypot(cleaveX - WORLD.gateHitPos.x, cleaveZ - WORLD.gateHitPos.z) < 12.5) {
-        this.damageGate(cfg.bossBonus * (this.strategist.siegeBonusMult || 1.0));
-      }
-
-      const py = getTerrainHeight(cleaveX, cleaveZ);
-      this.spawnBurst(cleaveX, py + 1.8, cleaveZ, 26, 0x4ef5b5, 7.2);
-      this.emit('heroSlash', { x: cleaveX, z: cleaveZ, yaw: this.headingYaw, color: 0x62ffd0, scale: 2.35 });
-      this.emit('floatText', { x: sx, y: getTerrainHeight(sx, sz) + 4.4, z: sz, text: '神将斩!', kind: 'hero' });
-      this.emit('cutin', {
-        officerId: 'guanYu',
-        char: '关',
-        name: '关羽',
-        skill: '特技 · 神将',
-        quote: OFFICERS.guanYu.critQuote,
-        tone: 'ally',
-        force: true,
-      });
-      this.emit('guanyu', {});
-      this.emit('toast', { text: '关羽驰援登场：神将青龙斩敌！', tone: 'jade' });
-      this.recountUnits();
-      return true;
+      return this.summonCompanion('A');
     },
 
     summonZhangFei() {
-      if (this.phase !== 'playing' || this.paused || this.zhangFeiUsed || !this.allyHero?.alive) return false;
-      this.zhangFeiUsed = true;
-
-      const hx = this.allyHero.x;
-      const hz = this.allyHero.z;
-      const sx = hx + Math.sin(this.headingYaw) * 3.8 - 2.4;
-      const sz = hz + Math.cos(this.headingYaw) * 3.8;
-
-      this.zhangFei = this.spawnUnit({
-        team: 'ally',
-        type: 'Hero',
-        statKey: 'zhangFei',
-        isHero: true,
-        heroKey: 'zhangFei',
-        squad: 'brother',
-        x: sx,
-        z: sz,
-      });
-      this.zhangFei.yaw = this.headingYaw;
-      this.zhangFei.attackLunge = 1.0;
-
-      this.allyStartCount += 1;
-      this.changeWill('ally', 10);
-      this.changeWill('enemy', -BROTHER_SKILLS.zhangFei.willDrain);
-
-      this.skillPulse = 0.85;
-      this.skillPulseType = 'zhangfei';
-      this.skillPulsePos = { x: sx, z: sz };
-
-      const cfg = BROTHER_SKILLS.zhangFei;
-      let stunned = 0;
-      for (let i = 0; i < this.units.length; i++) {
-        const u = this.units[i];
-        if (!u.alive || u.team !== 'enemy' || u.immobile) continue;
-        const dx = u.x - sx;
-        const dz = u.z - sz;
-        const d = Math.hypot(dx, dz);
-        if (d <= cfg.roarRadius) {
-          this.applyDamage(u, cfg.roarDmg, false);
-          if (u.alive) {
-            u.stunTimer = Math.max(u.stunTimer, cfg.stunDuration);
-            if (d > 0.01) {
-              const push = (1 - d / cfg.roarRadius) * cfg.knockback;
-              u.x += (dx / d) * push;
-              u.z += (dz / d) * push;
-            }
-            stunned++;
-          }
-        }
-      }
-      if (this.gateHp > 0 && Math.hypot(sx - WORLD.gateHitPos.x, sz - WORLD.gateHitPos.z) < 14) {
-        this.damageGate(110 * (this.strategist.siegeBonusMult || 1.0));
-      }
-
-      this.spawnBurst(sx, getTerrainHeight(sx, sz) + 1.8, sz, 28, 0xf5b342, 7.6);
-      this.emit('heroSlash', { x: sx, z: sz, yaw: this.headingYaw, color: 0xffc65a, scale: 2.55 });
-      this.emit('floatText', {
-        x: sx,
-        y: getTerrainHeight(sx, sz) + 4.4,
-        z: sz,
-        text: stunned > 0 ? `威风震慑${stunned}!` : '威风怒喝!',
-        kind: 'hero',
-      });
-      this.emit('cutin', {
-        officerId: 'zhangFei',
-        char: '张',
-        name: '张飞',
-        skill: '特技 · 斗神威风',
-        quote: OFFICERS.zhangFei.critQuote,
-        tone: 'ally',
-        force: true,
-      });
-      this.emit('zhangfei', {});
-      this.emit('toast', { text: `张飞威风怒喝，敌军气力 -${cfg.willDrain}！`, tone: 'warn' });
-      this.recountUnits();
-      return true;
+      return this.summonCompanion('B');
     },
 
     resolveDuelResult(result, fighterKey) {
       this.duelDone = true;
       this.duelAvailable = false;
       this.duelCamTarget = null;
-      const bossName = OFFICERS[this.stage.bossKey].name;
+      const bossKey = this.enemyHeroKey || this.stage.bossKey;
+      const bossName = OFFICERS[bossKey]?.name || this.mapBattle?.bossName || '敌将';
       const allyName = OFFICERS[fighterKey]?.name || '刘备';
 
       if (result === 'allyWin') {
@@ -996,12 +1358,11 @@ export function createSimulation(onEvent = () => {}) {
         this.changeWill('ally', 100);
         this.changeWill('enemy', -35);
         if (this.enemyHero?.alive) {
-          if (this.stage.bossKey === 'huaXiong') {
+          if (bossKey === 'huaXiong') {
             this.enemyHero.hp = 0;
             this.enemyHero.alive = false;
             this.spawnBurst(this.enemyHero.x, getTerrainHeight(this.enemyHero.x, this.enemyHero.z) + 1.8, this.enemyHero.z, 30, 0xc9423a, 7.4);
           } else {
-            // Lu Bu retreats wounded or loses huge HP so siege stays thrilling
             this.enemyHero.hp = Math.max(0, this.enemyHero.hp - this.enemyHero.maxHp * 0.62);
             this.enemyHero.stunTimer = 4.0;
             this.enemyHero.hitFlash = 0.5;
@@ -1012,8 +1373,8 @@ export function createSimulation(onEvent = () => {}) {
           officerId: fighterKey,
           char: OFFICERS[fighterKey]?.char || '刘',
           name: allyName,
-          skill: this.stage.bossKey === 'huaXiong' ? '温酒斩华雄' : '三英破吕布',
-          quote: this.stage.bossKey === 'huaXiong' ? `单挑斩落${bossName}，全军士气大振！` : `单挑重创${bossName}，敌军气力崩摧！`,
+          skill: bossKey === 'huaXiong' ? '温酒斩华雄' : bossKey === 'luBu' ? '三英破吕布' : `阵斩${bossName}`,
+          quote: bossKey === 'huaXiong' ? `单挑斩落${bossName}，全军士气大振！` : `单挑重创${bossName}，敌军气力崩摧！`,
           tone: 'ally',
           force: true,
         });
@@ -1022,7 +1383,14 @@ export function createSimulation(onEvent = () => {}) {
       } else if (result === 'enemyWin') {
         this.changeWill('ally', -18);
         this.changeWill('enemy', 15);
-        const fighterUnit = fighterKey === 'guanYu' ? this.guanYu : fighterKey === 'zhangFei' ? this.zhangFei : this.allyHero;
+        const fighterUnit =
+          this.allyHeroKey === fighterKey
+            ? this.allyHero
+            : this.companionAKey === fighterKey
+              ? this.companionA
+              : this.companionBKey === fighterKey
+                ? this.companionB
+                : this.allyHero;
         if (fighterUnit?.alive) {
           fighterUnit.hp = Math.max(Math.round(fighterUnit.maxHp * 0.3), fighterUnit.hp - Math.round(fighterUnit.maxHp * 0.35));
         }
@@ -1086,10 +1454,12 @@ export function createSimulation(onEvent = () => {}) {
       const willDef = getWillMult(target.team === 'ally' ? this.allyWill : this.enemyWill).def;
       def *= willDef;
       if (target.confuseTimer > 0) def *= 0.8;
+      if (target.defDebuffTimer > 0) def *= 0.65;
       if (target.team === 'ally') {
         const f = FORMATIONS[this.formation];
         def *= f.defMult * (isArrow ? f.arrowDefMult : 1.0);
         if (this.rallyTimer > 0) def *= SKILLS.rally.defMult;
+        if (target.shieldTimer > 0 || this.allyShieldTimer > 0) def *= 1.62;
       }
       let atkTerrainMult = 1.0;
       if (attackerType === 'Cavalry') atkTerrainMult = this.terrainRule?.cavAtkMult ?? 1.0;
@@ -1123,7 +1493,7 @@ export function createSimulation(onEvent = () => {}) {
           target.isHero ? 5.8 : 3.2,
         );
         if (target.isHero && target.team === 'enemy') {
-          const bossName = OFFICERS[this.stage.bossKey].name;
+          const bossName = OFFICERS[this.enemyHeroKey]?.name || this.mapBattle?.bossName || '敌将';
           this.changeWill('enemy', -25);
           this.changeWill('ally', 18);
           this.emit('toast', { text: `击斩敌将「${bossName}」！敌军气力大挫！`, tone: 'jade' });
@@ -1134,6 +1504,12 @@ export function createSimulation(onEvent = () => {}) {
     performMeleeHit(attacker, target, dmg) {
       let finalDmg = dmg;
       let isCrit = false;
+
+      if (attacker.team === 'ally' && this.allyCritBuffTimer > 0 && Math.random() < 0.35) {
+        isCrit = true;
+        finalDmg *= 1.45;
+        this.critCount++;
+      }
 
       if (attacker.isHero) {
         const hk = attacker.heroKey;
@@ -1171,6 +1547,18 @@ export function createSimulation(onEvent = () => {}) {
               tone: 'ally',
             });
           }
+        } else if (hk === 'weiYan') {
+          if (attacker.hp < attacker.maxHp * 0.55) finalDmg *= 1.25;
+          attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(finalDmg * 0.14));
+          if (Math.random() < 0.4) {
+            isCrit = true;
+            finalDmg *= 1.38;
+            this.critCount++;
+          }
+        } else if (hk === 'zhaoYun' && Math.random() < 0.45) {
+          isCrit = true;
+          finalDmg *= 1.4;
+          this.critCount++;
         } else if (hk === 'luBu' && Math.random() < 0.55) {
           isCrit = true;
           finalDmg *= 1.5;
@@ -1193,7 +1581,7 @@ export function createSimulation(onEvent = () => {}) {
       const y = getTerrainHeight(target.x, target.z) + (target.elevOffset || 0) + 1.2;
       this.spawnBurst((attacker.x + target.x) * 0.5, y, (attacker.z + target.z) * 0.5, isCrit ? 7 : 3, isCrit ? 0xffe69c : 0xf2d179, isCrit ? 4.2 : 2.8);
       if (attacker.isHero && attacker.team === 'ally') {
-        const col = attacker.heroKey === 'guanYu' ? 0x62ffd0 : attacker.heroKey === 'zhangFei' ? 0xffc65a : 0xffe69c;
+        const col = OFFICERS[attacker.heroKey]?.activeSkill?.colorHex || 0xffe69c;
         this.emit('heroSlash', { x: attacker.x, z: attacker.z, yaw: attacker.yaw, color: col, scale: isCrit ? 1.55 : 1.05 });
       }
       if (attacker.team === 'ally' || target.isHero) {
@@ -1227,7 +1615,7 @@ export function createSimulation(onEvent = () => {}) {
       }
     },
 
-    fireArrow(shooter, tx, tz, dmg, isFire = false) {
+    fireArrow(shooter, tx, tz, dmg, isFire = false, teamOverride = null) {
       if (this.arrows.length >= 160) return;
       const sx = shooter.x;
       const sy = getTerrainHeight(sx, shooter.z) + (shooter.elevOffset || 0) + 1.6;
@@ -1239,6 +1627,7 @@ export function createSimulation(onEvent = () => {}) {
       const speed = isFire ? 28 : 26;
       const flight = clamp(dist / speed, 0.25, 1.35);
       const gravity = 19.6;
+      const effectiveTeam = teamOverride || shooter.team;
 
       this.arrows.push({
         x: sx,
@@ -1247,12 +1636,12 @@ export function createSimulation(onEvent = () => {}) {
         vx: dx / flight,
         vy: (ty - sy + 0.5 * gravity * flight * flight) / flight,
         vz: dz / flight,
-        team: shooter.team,
+        team: effectiveTeam,
         shooterType: shooter.type,
         dmg,
         isFire,
         life: flight + 0.35,
-        targetGate: shooter.team === 'ally' && Math.hypot(tx - WORLD.gateHitPos.x, tz - WORLD.gateHitPos.z) < 5.5,
+        targetGate: effectiveTeam === 'ally' && Math.hypot(tx - WORLD.gateHitPos.x, tz - WORLD.gateHitPos.z) < 5.5,
       });
       this.emit('bow', {});
     },
@@ -1366,6 +1755,12 @@ export function createSimulation(onEvent = () => {}) {
       if (this.rallyCooldown > 0) this.rallyCooldown = Math.max(0, this.rallyCooldown - dt);
       if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
       if (this.confuseCooldown > 0) this.confuseCooldown = Math.max(0, this.confuseCooldown - dt);
+      if (this.discordCooldown > 0) this.discordCooldown = Math.max(0, this.discordCooldown - dt);
+      if (this.ambushCooldown > 0) this.ambushCooldown = Math.max(0, this.ambushCooldown - dt);
+      if (this.allyShieldTimer > 0) this.allyShieldTimer = Math.max(0, this.allyShieldTimer - dt);
+      if (this.allyCritBuffTimer > 0) this.allyCritBuffTimer = Math.max(0, this.allyCritBuffTimer - dt);
+      if (this.siegeBuffTimer > 0) this.siegeBuffTimer = Math.max(0, this.siegeBuffTimer - dt);
+      if (this.heroHasteTimer > 0) this.heroHasteTimer = Math.max(0, this.heroHasteTimer - dt);
 
       // Base allied morale recovery + Drum Platform (军乐台) aura
       const hero = this.allyHero;
@@ -1384,7 +1779,7 @@ export function createSimulation(onEvent = () => {}) {
       if (!this.duelDone && this.enemyHero?.alive) {
         const eh = this.enemyHero;
         let minD = Infinity;
-        for (const cand of [this.allyHero, this.guanYu, this.zhangFei]) {
+        for (const cand of [this.allyHero, this.companionA || this.guanYu, this.companionB || this.zhangFei]) {
           if (cand?.alive) {
             minD = Math.min(minD, Math.hypot(cand.x - eh.x, cand.z - eh.z));
           }
@@ -1471,8 +1866,8 @@ export function createSimulation(onEvent = () => {}) {
       const rallyActive = this.rallyTimer > 0;
       const atkMult = form.atkMult * willMult.atk * (chargeActive ? SKILLS.charge.atkMult : 1.0);
       const speedMult = form.speedMult * willMult.spd * (chargeActive ? SKILLS.charge.speedMult : 1.0);
-      const atkCdMult = rallyActive ? 1.0 / SKILLS.rally.atkSpeedMult : 1.0;
-      const siegeMult = this.strategist.siegeBonusMult || 1.0;
+      const atkCdMult = rallyActive || this.allyCritBuffTimer > 0 ? 1.0 / SKILLS.rally.atkSpeedMult : 1.0;
+      const siegeMult = (this.strategist.siegeBonusMult || 1.0) * (this.siegeBuffTimer > 0 ? 1.35 : 1.0);
 
       if (chargeActive) {
         if (this.focusTarget?.kind === 'unit' && this.focusTarget.unit.alive) {
@@ -1483,22 +1878,32 @@ export function createSimulation(onEvent = () => {}) {
         }
       }
 
-      // Tick unit timers globally
+      // Tick unit timers globally (Zhao Yun passive 洞察 keeps him immune to stun/confuse!)
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
         if (!u.alive) continue;
         if (u.atkTimer > 0) u.atkTimer -= dt;
         if (u.hitFlash > 0) u.hitFlash -= dt;
-        if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - dt);
-        if (u.confuseTimer > 0) u.confuseTimer = Math.max(0, u.confuseTimer - dt);
+        if (u.heroKey === 'zhaoYun' && u.team === 'ally') {
+          u.stunTimer = 0;
+          u.confuseTimer = 0;
+          u.discordTimer = 0;
+        } else {
+          if (u.stunTimer > 0) u.stunTimer = Math.max(0, u.stunTimer - dt);
+          if (u.confuseTimer > 0) u.confuseTimer = Math.max(0, u.confuseTimer - dt);
+          if (u.discordTimer > 0) u.discordTimer = Math.max(0, u.discordTimer - dt);
+        }
+        if (u.shieldTimer > 0) u.shieldTimer = Math.max(0, u.shieldTimer - dt);
+        if (u.defDebuffTimer > 0) u.defDebuffTimer = Math.max(0, u.defDebuffTimer - dt);
         if (u.burnTimer > 0) u.burnTimer = Math.max(0, u.burnTimer - dt);
         if (u.attackLunge > 0) u.attackLunge = Math.max(0, u.attackLunge - dt * 5);
       }
 
-      // 1) Update Liu Bei hero movement & auto-attack (遁走 ignores creek slow!)
+      // 1) Update Allied Commander hero movement & auto-attack
       if (hero && hero.alive) {
+        const hasteMult = this.heroHasteTimer > 0 ? 1.24 : 1.0;
         if (moveMag > 0.08) {
-          const hs = hero.speed * speedMult * Math.min(1, moveMag);
+          const hs = hero.speed * speedMult * hasteMult * Math.min(1, moveMag);
           hero.x += moveWorldX * hs * dt;
           hero.z += moveWorldZ * hs * dt;
           const desiredYaw = Math.atan2(moveWorldX, moveWorldZ);
@@ -1516,7 +1921,7 @@ export function createSimulation(onEvent = () => {}) {
         const nearE = findNearestUnit(this, hero.x, hero.z, 'enemy', hero.range + 0.5);
         if (nearE && hero.atkTimer <= 0) {
           this.performMeleeHit(hero, nearE, hero.atk * atkMult);
-          hero.atkTimer = hero.atkCd * atkCdMult;
+          hero.atkTimer = hero.atkCd * atkCdMult * (this.heroHasteTimer > 0 ? 0.78 : 1.0);
           hero.attackLunge = 1.0;
         } else if (this.gateHp > 0 && Math.hypot(hero.x - WORLD.gateHitPos.x, hero.z - WORLD.gateHitPos.z) < 6.0 && hero.atkTimer <= 0) {
           this.damageGate(hero.atk * atkMult * form.gateBonus * siegeMult * (chargeActive ? SKILLS.charge.gateBonus : 1.0) * 1.45);
@@ -1525,10 +1930,10 @@ export function createSimulation(onEvent = () => {}) {
         }
       }
 
-      // 1b) Update summoned brother heroes
+      // 1b) Update summoned companion heroes
       if (hero && hero.alive) {
-        this.updateBrotherAI(this.guanYu, hero, dt, atkMult, atkCdMult, speedMult, form, chargeActive);
-        this.updateBrotherAI(this.zhangFei, hero, dt, atkMult, atkCdMult, speedMult, form, chargeActive);
+        this.updateBrotherAI(this.companionA || this.guanYu, hero, dt, atkMult, atkCdMult, speedMult, form, chargeActive);
+        this.updateBrotherAI(this.companionB || this.zhangFei, hero, dt, atkMult, atkCdMult, speedMult, form, chargeActive);
       }
 
       // 2) Update Allied soldiers following formation slots or charging target
